@@ -1,0 +1,486 @@
+import type { Address, Chain, Hex } from 'viem';
+import { bscTestnet as zamaBscTestnetRaw, type FheChain } from '@zama-fhe/sdk/chains';
+import type { ProbeLogEntry } from '../types/huntproof';
+
+export const SCALE = 1_000_000n;
+export const SCALE_NUM = 1_000_000;
+export const ZERO_HANDLE =
+  '0x0000000000000000000000000000000000000000000000000000000000000000' as const;
+
+export const BSC_TESTNET_CHAIN_ID = 97;
+export const PRIMARY_RPC_URL = 'https://bsc-testnet-rpc.publicnode.com';
+export const FALLBACK_RPC_URL = 'https://data-seed-prebsc-1-s1.bnbchain.org:8545';
+export const EXPLORER_URL = 'https://testnet.bscscan.com';
+
+export const CONTRACTS = {
+  orders: '0xc68984194910e4dd4062c6e5476b3b8aac2b6567' as Address,
+  oracle: '0x249f5f738a6630ac43b4990ab41d88398e219a98' as Address,
+  cBNB: '0x5611b1621e76af2deffac8c6187d141e7ab029e9' as Address,
+  cUSDC: '0xbD875FBC6048461f703691793049Da082CeF9e78' as Address,
+  USDC: '0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC' as Address,
+} as const;
+
+export const CHECK_TTL_SECONDS = 90;
+export const DEFAULT_ORACLE_MIN = 400;
+export const DEFAULT_ORACLE_MAX = 800;
+
+export const BSC_TESTNET_CHAIN = {
+  id: 97,
+  name: 'BNB Smart Chain Testnet',
+  nativeCurrency: {
+    name: 'Test BNB',
+    symbol: 'tBNB',
+    decimals: 18,
+  },
+  rpcUrls: {
+    default: {
+      http: [PRIMARY_RPC_URL, FALLBACK_RPC_URL],
+    },
+    public: {
+      http: [PRIMARY_RPC_URL, FALLBACK_RPC_URL],
+    },
+  },
+  blockExplorers: {
+    default: {
+      name: 'BscScan Testnet',
+      url: EXPLORER_URL,
+    },
+  },
+  testnet: true,
+} as const satisfies Chain;
+
+function patchRpcUrls<T>(input: T): T {
+  if (typeof input === 'string') {
+    return (input.includes('bsc-testnet.bnbchain.org') ? PRIMARY_RPC_URL : input) as unknown as T;
+  }
+  if (Array.isArray(input)) {
+    return input.map((item) => patchRpcUrls(item)) as unknown as T;
+  }
+  if (input && typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+      out[key] = patchRpcUrls(value);
+    }
+    return out as T;
+  }
+  return input;
+}
+
+/**
+ * Deep-cloned @zama-fhe/sdk bscTestnet preset with the unresponsive
+ * bsc-testnet.bnbchain.org endpoint recursively replaced with publicnode.
+ */
+export const PATCHED_ZAMA_BSC_TESTNET: FheChain = patchRpcUrls(zamaBscTestnetRaw);
+
+export function explorerTxUrl(hash: string): string {
+  return `${EXPLORER_URL}/tx/${hash}`;
+}
+
+export function explorerAddressUrl(address: string): string {
+  return `${EXPLORER_URL}/address/${address}`;
+}
+
+export const ORACLE_ABI = [
+  {
+    type: 'function',
+    name: 'getPrice',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint64' }],
+  },
+  {
+    type: 'function',
+    name: 'price',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint64' }],
+  },
+  {
+    type: 'function',
+    name: 'setPrice',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'newPrice', type: 'uint64' }],
+    outputs: [],
+  },
+  {
+    type: 'event',
+    name: 'PriceUpdated',
+    anonymous: false,
+    inputs: [
+      { name: 'oldPrice', type: 'uint64', indexed: false },
+      { name: 'newPrice', type: 'uint64', indexed: false },
+      { name: 'updatedBy', type: 'address', indexed: true },
+    ],
+  },
+] as const;
+
+export const CONFIDENTIAL_TOKEN_ABI = [
+  {
+    type: 'function',
+    name: 'name',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'string' }],
+  },
+  {
+    type: 'function',
+    name: 'symbol',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'string' }],
+  },
+  {
+    type: 'function',
+    name: 'decimals',
+    stateMutability: 'pure',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint8' }],
+  },
+  {
+    type: 'function',
+    name: 'confidentialBalanceOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'bytes32' }],
+  },
+  {
+    type: 'function',
+    name: 'faucetMint',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'to', type: 'address' },
+      { name: 'amount', type: 'uint64' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'setOperator',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'operator', type: 'address' },
+      { name: 'until', type: 'uint48' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'isOperator',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'holder', type: 'address' },
+      { name: 'spender', type: 'address' },
+    ],
+    outputs: [{ name: '', type: 'bool' }],
+  },
+  {
+    type: 'error',
+    name: 'InvalidReceiver',
+    inputs: [{ name: 'receiver', type: 'address' }],
+  },
+  {
+    type: 'error',
+    name: 'UnauthorizedSpender',
+    inputs: [
+      { name: 'holder', type: 'address' },
+      { name: 'spender', type: 'address' },
+    ],
+  },
+  {
+    type: 'error',
+    name: 'ZamaProtocolUnsupported',
+    inputs: [],
+  },
+] as const;
+
+export const SHIELDED_ORDERS_ABI = [
+  {
+    type: 'function',
+    name: 'PRICE_SCALE',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint64' }],
+  },
+  {
+    type: 'function',
+    name: 'CHECK_TTL',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint64' }],
+  },
+  {
+    type: 'function',
+    name: 'nextOrderId',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'owner',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'baseToken',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'quoteToken',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'oracle',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'orders',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'uint256' }],
+    outputs: [
+      { name: 'trader', type: 'address' },
+      { name: 'amount', type: 'bytes32' },
+      { name: 'triggerPrice', type: 'bytes32' },
+      { name: 'isStopLoss', type: 'bytes32' },
+      { name: 'status', type: 'uint8' },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'pendingChecks',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'uint256' }],
+    outputs: [
+      { name: 'checkId', type: 'uint64' },
+      { name: 'snapshotPrice', type: 'uint64' },
+      { name: 'expiresAt', type: 'uint64' },
+      { name: 'triggeredHandle', type: 'bytes32' },
+      { name: 'active', type: 'bool' },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'createOrder',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'encAmount', type: 'bytes32' },
+      { name: 'encTriggerPrice', type: 'bytes32' },
+      { name: 'encIsStopLoss', type: 'bytes32' },
+      { name: 'inputProof', type: 'bytes' },
+    ],
+    outputs: [{ name: 'orderId', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'checkOrder',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'orderId', type: 'uint256' }],
+    outputs: [
+      { name: 'checkId', type: 'uint64' },
+      { name: 'triggeredHandle', type: 'bytes32' },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'finalizeCheck',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'orderId', type: 'uint256' },
+      { name: 'checkId', type: 'uint64' },
+      { name: 'cleartextTriggered', type: 'bool' },
+      { name: 'decryptionProof', type: 'bytes' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'cancelOrder',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'orderId', type: 'uint256' }],
+    outputs: [],
+  },
+  {
+    type: 'event',
+    name: 'OrderCreated',
+    anonymous: false,
+    inputs: [
+      { name: 'orderId', type: 'uint256', indexed: true },
+      { name: 'trader', type: 'address', indexed: true },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'OrderCancelled',
+    anonymous: false,
+    inputs: [
+      { name: 'orderId', type: 'uint256', indexed: true },
+      { name: 'trader', type: 'address', indexed: true },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'CheckRequested',
+    anonymous: false,
+    inputs: [
+      { name: 'orderId', type: 'uint256', indexed: true },
+      { name: 'checkId', type: 'uint64', indexed: true },
+      { name: 'snapshotPrice', type: 'uint64', indexed: false },
+      { name: 'triggeredHandle', type: 'bytes32', indexed: false },
+      { name: 'expiresAt', type: 'uint64', indexed: false },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'CheckEvaluated',
+    anonymous: false,
+    inputs: [
+      { name: 'orderId', type: 'uint256', indexed: true },
+      { name: 'checkId', type: 'uint64', indexed: true },
+      { name: 'snapshotPrice', type: 'uint64', indexed: false },
+      { name: 'triggered', type: 'bool', indexed: false },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'OrderSettled',
+    anonymous: false,
+    inputs: [
+      { name: 'orderId', type: 'uint256', indexed: true },
+      { name: 'checkId', type: 'uint64', indexed: true },
+      { name: 'executionPrice', type: 'uint64', indexed: false },
+    ],
+  },
+  {
+    type: 'error',
+    name: 'CheckExpired',
+    inputs: [],
+  },
+  {
+    type: 'error',
+    name: 'CheckStillActive',
+    inputs: [],
+  },
+  {
+    type: 'error',
+    name: 'InvalidCheck',
+    inputs: [],
+  },
+  {
+    type: 'error',
+    name: 'InvalidKMSSignatures',
+    inputs: [],
+  },
+  {
+    type: 'error',
+    name: 'InvalidPrice',
+    inputs: [],
+  },
+  {
+    type: 'error',
+    name: 'NotOwner',
+    inputs: [],
+  },
+  {
+    type: 'error',
+    name: 'NotTrader',
+    inputs: [],
+  },
+  {
+    type: 'error',
+    name: 'OrderNotOpen',
+    inputs: [],
+  },
+  {
+    type: 'error',
+    name: 'SenderNotAllowedToUseHandle',
+    inputs: [
+      { name: 'handle', type: 'bytes32' },
+      { name: 'sender', type: 'address' },
+    ],
+  },
+  {
+    type: 'error',
+    name: 'ZamaProtocolUnsupported',
+    inputs: [],
+  },
+] as const;
+
+export const VERIFIED_V2_PROBES: readonly ProbeLogEntry[] = [
+  {
+    id: '1-2',
+    orderId: '1',
+    checkId: '2',
+    snapshotPriceUsd: 430,
+    outcome: 'true',
+    timestamp: 1798206879000, // Block 150546649 (2026-12-25T13:54:39.000Z)
+    checkTxHash: '0x869524ba327ad22a4c6ec21083d7c0b6286101e4fd3c83d24d02e7c8cb59586f' as Hex,
+    finalizeTxHash: '0x606ce69f39a993407a8356b9f234acb838e5e5a71bcd4c21ac2d19170e73d468' as Hex,
+    simulatedHunterCostUsd: 0,
+    source: 'onchain',
+  },
+  {
+    id: '1-1',
+    orderId: '1',
+    checkId: '1',
+    snapshotPriceUsd: 465,
+    outcome: 'false',
+    timestamp: 1798206858000, // Block 150546604 (2026-12-25T13:54:18.000Z)
+    checkTxHash: '0x969152c74ada956c1d8a59c8239e60258ccbb2bc0cdd089de514706baf2aff10' as Hex,
+    finalizeTxHash: '0x88f5d1924d8284ed4431e725ebb5a875813bebc816767a1d48133506971812de' as Hex,
+    simulatedHunterCostUsd: 234.25,
+    source: 'onchain',
+  },
+];
+
+export const VERIFIED_V2_SETTLED_PRICES: Readonly<Record<string, number>> = {
+  '1': 430,
+};
+
+export const CONTRACT_DIRECTORY = [
+  {
+    key: 'orders',
+    label: 'ShieldedTriggerOrders',
+    role: 'Orderbook, homomorphic checks, KMS signature verification, and settlement vault',
+    address: CONTRACTS.orders,
+    standard: 'FHEVM + ERC-7984',
+  },
+  {
+    key: 'oracle',
+    label: 'MockPriceOracle',
+    role: 'Simulated BNB/USD price feed (6 decimals) for testnet stop-hunt demonstrations',
+    address: CONTRACTS.oracle,
+    standard: 'Testnet Simulation',
+  },
+  {
+    key: 'cBNB',
+    label: 'TestConfidentialToken (cBNB)',
+    role: 'Confidential base asset with public faucetMint and operator approvals (6 decimals)',
+    address: CONTRACTS.cBNB,
+    standard: 'ERC-7984 (6 dec)',
+  },
+  {
+    key: 'cUSDC',
+    label: 'Official cUSDCMock',
+    role: 'Confidential quote token held in vault and paid out on settlement (6 decimals)',
+    address: CONTRACTS.cUSDC,
+    standard: 'ERC-7984 (6 dec)',
+  },
+  {
+    key: 'USDC',
+    label: 'Official USDCMock',
+    role: 'Underlying ERC-20 wrapped into cUSDCMock to fund the contract vault (6 decimals)',
+    address: CONTRACTS.USDC,
+    standard: 'ERC-20 (6 dec)',
+  },
+] as const;

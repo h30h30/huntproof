@@ -1,7 +1,7 @@
 {
-  "name": "fhevm-hardhat-template",
+  "name": "huntproof",
   "version": "0.0.0",
-  "description": "Hardhat v3 based template for developing FHEVM Solidity smart contracts",
+  "description": "Confidential stop-loss and take-profit trigger orders powered by Zama FHEVM and ERC-7984 on BNB Smart Chain Testnet.",
   "private": true,
   "license": "BSD-3-Clause-Clear",
   "type": "module",
@@ -45,6 +45,7 @@
   },
   "dependencies": {
     "@fhevm/solidity": "^0.14.9",
+    "@zama-fhe/sdk": "^3.10.0",
     "encrypted-types": "^0.0.4"
   },
   "devDependencies": {

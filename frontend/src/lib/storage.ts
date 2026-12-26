@@ -1,0 +1,103 @@
+import { CONTRACTS } from '../config/contracts';
+import type { PricePoint, ProbeLogEntry, PublicDemoOrder, ThemeMode } from '../types/huntproof';
+
+const ORDERS_SCOPE = CONTRACTS.orders.toLowerCase();
+
+const KEYS = {
+  theme: 'huntproof-theme',
+  probes: `huntproof-probes-v3-${ORDERS_SCOPE}`,
+  priceHistory: `huntproof-price-history-v3-${ORDERS_SCOPE}`,
+  publicDemo: 'huntproof-public-demo-v1',
+} as const;
+
+export function loadStoredTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(KEYS.theme);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'dark';
+}
+
+export function saveStoredTheme(theme: ThemeMode): void {
+  try {
+    localStorage.setItem(KEYS.theme, theme);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadStoredProbes(): ProbeLogEntry[] {
+  try {
+    const raw = localStorage.getItem(KEYS.probes);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ProbeLogEntry[];
+    return Array.isArray(parsed) ? parsed.slice(0, 100) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredProbes(entries: ProbeLogEntry[]): void {
+  try {
+    localStorage.setItem(KEYS.probes, JSON.stringify(entries.slice(0, 100)));
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadStoredPriceHistory(): PricePoint[] {
+  try {
+    const raw = localStorage.getItem(KEYS.priceHistory);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PricePoint[];
+    return Array.isArray(parsed) ? parsed.slice(-48) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredPriceHistory(points: PricePoint[]): void {
+  try {
+    localStorage.setItem(KEYS.priceHistory, JSON.stringify(points.slice(-48)));
+  } catch {
+    // Ignore
+  }
+}
+
+const DEFAULT_PUBLIC_DEMO: PublicDemoOrder = {
+  amountCbnb: 2,
+  triggerPriceUsd: 550,
+  isStopLoss: true,
+  hunted: false,
+};
+
+export function loadStoredPublicDemo(): PublicDemoOrder {
+  try {
+    const raw = localStorage.getItem(KEYS.publicDemo);
+    if (!raw) return DEFAULT_PUBLIC_DEMO;
+    const parsed = JSON.parse(raw) as Partial<PublicDemoOrder>;
+    if (
+      typeof parsed.amountCbnb === 'number' &&
+      typeof parsed.triggerPriceUsd === 'number' &&
+      typeof parsed.isStopLoss === 'boolean'
+    ) {
+      return {
+        ...DEFAULT_PUBLIC_DEMO,
+        ...parsed,
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return DEFAULT_PUBLIC_DEMO;
+}
+
+export function saveStoredPublicDemo(demo: PublicDemoOrder): void {
+  try {
+    localStorage.setItem(KEYS.publicDemo, JSON.stringify(demo));
+  } catch {
+    // Ignore
+  }
+}
