@@ -179,6 +179,8 @@ Open `http://localhost:5173`. Even before connecting a wallet, the app reads liv
 - **Internal Settlement Vault -> Confidential Liquidity Pools:** Settling against a public AMM/DEX would leak exact swap sizes on-chain. Mainnet deployment pairs `ShieldedTriggerOrders` with LP-funded ERC-7984 liquidity vaults (earning spread/fees) or private RFQ market makers.
 - **Keeper Execution & Price Rebounds:** Because trigger evaluation is pull-based (`checkOrder` -> `publicDecrypt` -> `finalizeCheck`), a brief wick that rebounds before a check lands can be missed, and fast keeper finalization is required so triggered orders do not expire unfinalized after 90s. Mainnet pairs this with incentivized automated keeper networks (Gelato / Chainlink Automation + KMS relayer workers).
 
+- **Vault Governance, Withdrawals & Audit Path:** On testnet, depositLiquidity is owner-only without an LP withdrawal path or pause control. Production deployment requires audited LP accounting for confidential vault withdrawals, multisig/timelock administration, a non-custodial circuit breaker (pausing new orders without blocking user cancellations), and an external FHE ACL security audit.
+
 ---
 
 ## License
