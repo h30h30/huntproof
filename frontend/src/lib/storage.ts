@@ -5,10 +5,36 @@ const ORDERS_SCOPE = CONTRACTS.orders.toLowerCase();
 
 const KEYS = {
   theme: 'huntproof-theme',
+  walletAutoConnect: 'huntproof-wallet-autoconnect',
   probes: `huntproof-probes-v4-${ORDERS_SCOPE}`,
   priceHistory: `huntproof-price-history-v4-${ORDERS_SCOPE}`,
   publicDemo: `huntproof-public-demo-v4-${ORDERS_SCOPE}`,
 } as const;
+
+export function loadWalletAutoConnect(): string | null {
+  try {
+    const saved = localStorage.getItem(KEYS.walletAutoConnect)?.trim();
+    return saved && saved.length > 0 ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveWalletAutoConnect(walletId: string): void {
+  try {
+    localStorage.setItem(KEYS.walletAutoConnect, walletId);
+  } catch {
+    // Ignore
+  }
+}
+
+export function clearWalletAutoConnect(): void {
+  try {
+    localStorage.removeItem(KEYS.walletAutoConnect);
+  } catch {
+    // Ignore
+  }
+}
 
 export function loadStoredTheme(): ThemeMode {
   try {

@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Address, EIP1193Provider } from 'viem';
 import { BSC_TESTNET_CHAIN_ID } from '../config/contracts';
 import { buildWalletClient, publicClient } from '../lib/clients';
 import {
+  clearWalletAutoConnect,
+  loadWalletAutoConnect,
+  saveWalletAutoConnect,
+} from '../lib/storage';
+import {
   discoverWallets,
+  readWalletAccounts,
   readWalletChainId,
   requestWalletAccounts,
   switchOrAddBscTestnet,
@@ -25,6 +31,7 @@ export function useWallet() {
   const [isConnecting, setIsConnecting] = useState(false);
   const [isSwitchingChain, setIsSwitchingChain] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const userActedRef = useRef(false);
 
   const refreshWallets = useCallback(async () => {
     const wallets = await discoverWallets(220);
@@ -33,7 +40,40 @@ export function useWallet() {
   }, []);
 
   useEffect(() => {
-    void refreshWallets();
+    let cancelled = false;
+
+    const init = async () => {
+      const wallets = await refreshWallets();
+      if (cancelled || userActedRef.current) return;
+
+      const savedWalletId = loadWalletAutoConnect();
+      if (!savedWalletId) return;
+
+      const candidate =
+        wallets.find((w) => w.id === savedWalletId) ?? (wallets.length === 1 ? wallets[0] : null);
+      if (!candidate) return;
+
+      try {
+        // Silent check only (never eth_requestAccounts on mount)
+        const accounts = await readWalletAccounts(candidate.provider);
+        if (cancelled || userActedRef.current || accounts.length === 0) return;
+
+        const currentChain = await readWalletChainId(candidate.provider);
+        if (cancelled || userActedRef.current) return;
+
+        setSelectedWallet(candidate);
+        setAddress(accounts[0]);
+        setChainId(currentChain);
+        resetZamaSdk();
+      } catch {
+        // Fail silently in read-only mode if provider rejects silent read
+      }
+    };
+
+    void init();
+    return () => {
+      cancelled = true;
+    };
   }, [refreshWallets]);
 
   const refreshNativeBalance = useCallback(async (addr: Address | null) => {
@@ -61,8 +101,10 @@ export function useWallet() {
     const handleAccountsChanged = (accounts: unknown) => {
       const list = Array.isArray(accounts) ? (accounts as Address[]) : [];
       if (list.length === 0) {
+        clearWalletAutoConnect();
         setAddress(null);
         setSelectedWallet(null);
+        setChainId(null);
         setNativeBalanceWei(null);
         resetZamaSdk();
       } else {
@@ -89,6 +131,7 @@ export function useWallet() {
   }, [selectedWallet]);
 
   const connect = useCallback(async (wallet: WalletProviderOption) => {
+    userActedRef.current = true;
     setIsConnecting(true);
     setError(null);
     try {
@@ -105,6 +148,7 @@ export function useWallet() {
           // Allow connected state so user sees prominent Switch Network action
         }
       }
+      saveWalletAutoConnect(wallet.id);
       setSelectedWallet(wallet);
       setAddress(accounts[0]);
       setChainId(currentChain);
@@ -138,6 +182,8 @@ export function useWallet() {
   }, [selectedWallet]);
 
   const disconnect = useCallback(() => {
+    userActedRef.current = true;
+    clearWalletAutoConnect();
     setSelectedWallet(null);
     setAddress(null);
     setChainId(null);

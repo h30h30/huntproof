@@ -86,6 +86,13 @@ export function discoverWallets(timeoutMs = 250): Promise<WalletProviderOption[]
   });
 }
 
+export async function readWalletAccounts(provider: EIP1193Provider): Promise<Address[]> {
+  const result = (await provider.request({
+    method: 'eth_accounts',
+  })) as string[];
+  return Array.isArray(result) ? (result as Address[]) : [];
+}
+
 export async function requestWalletAccounts(provider: EIP1193Provider): Promise<Address[]> {
   const result = (await provider.request({
     method: 'eth_requestAccounts',
