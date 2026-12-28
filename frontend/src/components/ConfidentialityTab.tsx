@@ -96,6 +96,12 @@ export function ConfidentialityTab() {
                   type: 'euint64',
                 },
                 {
+                  field: 'Limit floor price (Stop-Limit)',
+                  owner: 'Yes (via EIP-712 permit)',
+                  publicView: 'Hidden (bytes32 handle only, 0 = market)',
+                  type: 'euint64',
+                },
+                {
                   field: 'Direction (Stop-Loss vs Take-Profit)',
                   owner: 'Yes (via EIP-712 permit)',
                   publicView: 'Hidden (not decrypted; may be inferred from prior probes)',
@@ -189,6 +195,19 @@ export function ConfidentialityTab() {
           </div>
           <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
             <li>
+              <strong>Confidential Stop-Limit (scam-wick shield):</strong> Optional encrypted
+              limitPrice (0 = market fill) is enforced in both checkOrder and branchlessly inside
+              _settleOrder against min(snapshotPrice, currentPrice). If a flash crash breaks the
+              floor during the 90s decrypt window, full cBNB is refunded and the order closes as
+              SETTLED without leaking limitPrice.
+            </li>
+            <li>
+              <strong>Cancel-griefing cooldown (CHECK_COOLDOWN = 60s):</strong> After any
+              finalized false check or expired check, non-traders cannot call checkOrder for 60
+              seconds, guaranteeing traders an unobstructed cancel window while still letting them
+              bypass cooldown for their own checks.
+            </li>
+            <li>
               <strong>Conservative min(snapshotPrice, currentPrice) settlement &amp; cancel lock:</strong>{' '}
               finalizeCheck re-reads the oracle and settles at min(snapshotPrice, currentPrice),
               while cancelOrder is locked during active checks so traders cannot extract a free
@@ -196,7 +215,8 @@ export function ConfidentialityTab() {
             </li>
             <li>
               <strong>90-second CHECK_TTL:</strong> Any abandoned check can be finalized directly
-              or overwritten/cancelled once 90 seconds expire.
+              or cancelled by the trader after 90s (overwritable by keepers after TTL + 60s
+              cooldown).
             </li>
             <li>
               <strong>ERC-7984 silent-zero vault guard:</strong> If the vault lacks cUSDCMock,
@@ -205,8 +225,9 @@ export function ConfidentialityTab() {
               must place a new order).
             </li>
             <li>
-              <strong>KMS signature enforcement:</strong> finalizeCheck verifies Zama KMS proofs
-              on-chain with FHE.checkSignatures so callers cannot forge triggered bits.
+              <strong>Chainlink oracle integrity:</strong> ChainlinkPriceOracle validates answer
+              &gt; 0, answeredInRound &gt;= roundId, and staleness (maxStaleAge) before converting
+              decimals to 6-decimal uint64. MockPriceOracle is owner-locked for unit tests only.
             </li>
           </ul>
         </div>

@@ -140,6 +140,7 @@ export function App() {
           <OverviewTab
             theme={theme}
             oraclePriceUsd={app.oraclePriceUsd}
+            chainlinkFeed={app.chainlinkFeed}
             spotPriceUsd={spot.spotPriceUsd}
             spotSource={spot.spotSource}
             isFetchingSpot={spot.isFetchingSpot}
@@ -154,12 +155,10 @@ export function App() {
             probes={app.probes}
             isConnected={wallet.isConnected}
             isWrongChain={wallet.isWrongChain}
-            isUpdatingOracle={app.isUpdatingOracle}
             isBusy={app.isBusy}
             activeOperation={app.activeOperation}
             sdkWarmed={app.sdkWarmed}
             onDismissOperation={app.dismissOperation}
-            onSetOraclePrice={app.setOraclePrice}
             onRunCheck={app.runCheck}
             onResumeCheck={app.resumeCheck}
             onTriggerPublicHunt={app.triggerPublicHunt}
@@ -178,7 +177,9 @@ export function App() {
             settledPrices={app.settledPrices}
             cBnbHandle={app.balances.cBnbHandle}
             isOperator={app.isOperator}
+            isV3Contract={app.isV3Contract}
             checkTtlSeconds={app.checkTtlSeconds}
+            checkCooldownSeconds={app.checkCooldownSeconds}
             nowChainSeconds={app.nowChainSeconds}
             isWrongChain={wallet.isWrongChain}
             isMinting={app.isMinting}
@@ -252,7 +253,7 @@ export function App() {
               rel="noreferrer"
               className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
             >
-              MockPriceOracle
+              Chainlink BNB/USD
               <ExternalLink className="h-3 w-3" />
             </a>
             <a

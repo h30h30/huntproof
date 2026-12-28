@@ -21,9 +21,15 @@ interface IERC7984Minimal {
     ) external returns (euint64 transferred);
 }
 
+/**
+ * @title ShieldedTriggerOrders (v3)
+ * @notice Confidential Stop-Loss, Take-Profit, and Stop-Limit trigger orders
+ *         built on Zama FHEVM and ERC-7984.
+ */
 contract ShieldedTriggerOrders is ZamaMultiChainConfig {
     uint64 public constant PRICE_SCALE = 1_000_000; // 6 decimals
     uint64 public constant CHECK_TTL = 90;          // seconds before a pending check expires
+    uint64 public constant CHECK_COOLDOWN = 60;     // guaranteed trader cancel/re-check window
 
     enum OrderStatus {
         NONE,
@@ -36,6 +42,7 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
         address trader;
         euint64 amount;       // Encrypted baseToken amount (6 decimals)
         euint64 triggerPrice; // Encrypted trigger price (6 decimals)
+        euint64 limitPrice;   // Encrypted minimum execution floor (0 = market fill)
         ebool isStopLoss;     // true = price <= trigger; false = take-profit (price >= trigger)
         OrderStatus status;
     }
@@ -46,6 +53,7 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
         uint64 expiresAt;
         bytes32 triggeredHandle;
         bool active;
+        uint64 cooldownUntil;
     }
 
     IERC7984Minimal public immutable baseToken;
@@ -82,6 +90,7 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
     error NotOwner();
     error OrderNotOpen();
     error CheckStillActive();
+    error CheckCooldownActive();
     error InvalidCheck();
     error CheckExpired();
     error InvalidPrice();
@@ -96,11 +105,13 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
     function createOrder(
         externalEuint64 encAmount,
         externalEuint64 encTriggerPrice,
+        externalEuint64 encLimitPrice,
         externalEbool encIsStopLoss,
         bytes calldata inputProof
     ) external returns (uint256 orderId) {
         euint64 requestedAmount = FHE.fromExternal(encAmount, inputProof);
         euint64 triggerPrice = FHE.fromExternal(encTriggerPrice, inputProof);
+        euint64 limitPrice = FHE.fromExternal(encLimitPrice, inputProof);
         ebool isStopLoss = FHE.fromExternal(encIsStopLoss, inputProof);
 
         FHE.allowTransient(requestedAmount, address(baseToken));
@@ -116,6 +127,9 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
         FHE.allowThis(triggerPrice);
         FHE.allow(triggerPrice, msg.sender);
 
+        FHE.allowThis(limitPrice);
+        FHE.allow(limitPrice, msg.sender);
+
         FHE.allowThis(isStopLoss);
         FHE.allow(isStopLoss, msg.sender);
 
@@ -124,6 +138,7 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
             trader: msg.sender,
             amount: receivedAmount,
             triggerPrice: triggerPrice,
+            limitPrice: limitPrice,
             isStopLoss: isStopLoss,
             status: OrderStatus.OPEN
         });
@@ -139,15 +154,26 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
         if (pending.active && block.timestamp < pending.expiresAt) {
             revert CheckStillActive();
         }
+        if (
+            pending.active &&
+            block.timestamp >= pending.expiresAt &&
+            msg.sender != order.trader &&
+            block.timestamp < pending.expiresAt + CHECK_COOLDOWN
+        ) {
+            revert CheckCooldownActive();
+        }
+        if (
+            !pending.active &&
+            msg.sender != order.trader &&
+            block.timestamp < pending.cooldownUntil
+        ) {
+            revert CheckCooldownActive();
+        }
 
         uint64 currentPrice = oracle.getPrice();
         if (currentPrice == 0) revert InvalidPrice();
 
-        euint64 encPrice = FHE.asEuint64(currentPrice);
-        ebool hitStop = FHE.le(encPrice, order.triggerPrice);
-        ebool hitTakeProfit = FHE.ge(encPrice, order.triggerPrice);
-        ebool triggered = FHE.select(order.isStopLoss, hitStop, hitTakeProfit);
-
+        ebool triggered = _evaluateTrigger(order, currentPrice);
         FHE.allowThis(triggered);
         FHE.makePubliclyDecryptable(triggered);
 
@@ -155,15 +181,24 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
         triggeredHandle = ebool.unwrap(triggered);
         uint64 expiresAt = uint64(block.timestamp + CHECK_TTL);
 
-        pendingChecks[orderId] = PendingCheck({
-            checkId: checkId,
-            snapshotPrice: currentPrice,
-            expiresAt: expiresAt,
-            triggeredHandle: triggeredHandle,
-            active: true
-        });
+        pending.checkId = checkId;
+        pending.snapshotPrice = currentPrice;
+        pending.expiresAt = expiresAt;
+        pending.triggeredHandle = triggeredHandle;
+        pending.active = true;
+        pending.cooldownUntil = 0;
 
         emit CheckRequested(orderId, checkId, currentPrice, triggeredHandle, expiresAt);
+    }
+
+    function _evaluateTrigger(Order storage order, uint64 currentPrice) internal returns (ebool) {
+        euint64 encPrice = FHE.asEuint64(currentPrice);
+        ebool hitStop = FHE.le(encPrice, order.triggerPrice);
+        ebool hitTakeProfit = FHE.ge(encPrice, order.triggerPrice);
+        ebool hitTrigger = FHE.select(order.isStopLoss, hitStop, hitTakeProfit);
+        ebool noLimit = FHE.eq(order.limitPrice, FHE.asEuint64(0));
+        ebool withinLimit = FHE.or(noLimit, FHE.ge(encPrice, order.limitPrice));
+        return FHE.and(hitTrigger, withinLimit);
     }
 
     function finalizeCheck(
@@ -189,6 +224,7 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
         emit CheckEvaluated(orderId, checkId, snapshotPrice, cleartextTriggered);
 
         if (!cleartextTriggered) {
+            pending.cooldownUntil = uint64(block.timestamp + CHECK_COOLDOWN);
             return;
         }
 
@@ -206,11 +242,15 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
         euint128 gross128 = FHE.mul(FHE.asEuint128(order.amount), uint128(execPrice));
         euint64 payout = FHE.asEuint64(FHE.div(gross128, uint128(PRICE_SCALE)));
 
-        FHE.allowTransient(payout, address(quoteToken));
-        euint64 actualPaid = quoteToken.confidentialTransfer(order.trader, payout);
+        ebool noLimit = FHE.eq(order.limitPrice, FHE.asEuint64(0));
+        ebool withinLimit = FHE.or(noLimit, FHE.ge(FHE.asEuint64(execPrice), order.limitPrice));
+        euint64 transferPayout = FHE.select(withinLimit, payout, FHE.asEuint64(0));
 
-        ebool settled = FHE.eq(actualPaid, payout);
-        euint64 refundBase = FHE.select(settled, FHE.asEuint64(0), order.amount);
+        FHE.allowTransient(transferPayout, address(quoteToken));
+        euint64 actualPaid = quoteToken.confidentialTransfer(order.trader, transferPayout);
+
+        ebool paidInFull = FHE.and(withinLimit, FHE.eq(actualPaid, payout));
+        euint64 refundBase = FHE.select(paidInFull, FHE.asEuint64(0), order.amount);
 
         FHE.allowTransient(refundBase, address(baseToken));
         baseToken.confidentialTransfer(order.trader, refundBase);
@@ -228,6 +268,7 @@ contract ShieldedTriggerOrders is ZamaMultiChainConfig {
 
         order.status = OrderStatus.CANCELLED;
         pending.active = false;
+        pending.cooldownUntil = 0;
 
         FHE.allowTransient(order.amount, address(baseToken));
         baseToken.confidentialTransfer(order.trader, order.amount);

@@ -120,6 +120,7 @@ async function main() {
     values: [
       { type: 'euint64', value: 2n * SCALE },
       { type: 'euint64', value: 550n * SCALE },
+      { type: 'euint64', value: 0n },
       { type: 'ebool', value: true },
     ],
     contractAddress: orders.address,
@@ -131,6 +132,7 @@ async function main() {
     encrypted.encryptedValues[0],
     encrypted.encryptedValues[1],
     encrypted.encryptedValues[2],
+    encrypted.encryptedValues[3],
     encrypted.inputProof,
   ]);
   await publicClient.waitForTransactionReceipt({ hash: createTx });
@@ -167,8 +169,8 @@ async function main() {
     const finTx = await orders.write.finalizeCheck([1n, checkId, triggered, pubDec.decryptionProof]);
     await publicClient.waitForTransactionReceipt({ hash: finTx });
     const orderState = await orders.read.orders([1n]);
-    console.log(`  finalizeCheck tx: ${finTx} | OrderStatus=${orderState[4]} (1=OPEN, 2=SETTLED)`);
-    return { triggered, decMs, status: orderState[4] };
+    console.log(`  finalizeCheck tx: ${finTx} | OrderStatus=${orderState[5]} (1=OPEN, 2=SETTLED)`);
+    return { triggered, decMs, status: orderState[5] };
   }
 
   // 5) Check #1 at $580 (should stay OPEN)

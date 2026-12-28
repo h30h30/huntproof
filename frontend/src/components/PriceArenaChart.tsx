@@ -349,7 +349,7 @@ export function PriceArenaChart({
               Oracle Price &amp; Visibility Map
             </h2>
             <span className="hp-mono rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--warn-ink)]">
-              SIMULATED FEED
+              CHAINLINK FEED
             </span>
           </div>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">

@@ -5,9 +5,9 @@ const ORDERS_SCOPE = CONTRACTS.orders.toLowerCase();
 
 const KEYS = {
   theme: 'huntproof-theme',
-  probes: `huntproof-probes-v3-${ORDERS_SCOPE}`,
-  priceHistory: `huntproof-price-history-v3-${ORDERS_SCOPE}`,
-  publicDemo: 'huntproof-public-demo-v1',
+  probes: `huntproof-probes-v4-${ORDERS_SCOPE}`,
+  priceHistory: `huntproof-price-history-v4-${ORDERS_SCOPE}`,
+  publicDemo: `huntproof-public-demo-v4-${ORDERS_SCOPE}`,
 } as const;
 
 export function loadStoredTheme(): ThemeMode {

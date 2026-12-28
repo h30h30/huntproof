@@ -37,7 +37,9 @@ interface OrdersTabProps {
   settledPrices: Record<string, number>;
   cBnbHandle: Hex | null;
   isOperator: boolean;
+  isV3Contract: boolean;
   checkTtlSeconds: number;
+  checkCooldownSeconds: number;
   nowChainSeconds: () => number;
   isWrongChain: boolean;
   isMinting: boolean;
@@ -53,6 +55,7 @@ interface OrdersTabProps {
   onCreateOrder: (params: {
     amountScaled: bigint;
     triggerPriceScaled: bigint;
+    limitPriceScaled: bigint;
     isStopLoss: boolean;
     mirrorInPublicSim: boolean;
   }) => Promise<unknown>;
@@ -69,7 +72,9 @@ export function OrdersTab({
   settledPrices,
   cBnbHandle,
   isOperator,
+  isV3Contract,
   checkTtlSeconds,
+  checkCooldownSeconds,
   nowChainSeconds,
   isWrongChain,
   isMinting,
@@ -89,7 +94,8 @@ export function OrdersTab({
   onDecryptOwnOrder,
 }: OrdersTabProps) {
   const [amountInput, setAmountInput] = useState('2');
-  const [triggerInput, setTriggerInput] = useState('550');
+  const [triggerInput, setTriggerInput] = useState('440');
+  const [limitInput, setLimitInput] = useState('');
   const [isStopLoss, setIsStopLoss] = useState(true);
   const [mirrorInPublicSim, setMirrorInPublicSim] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -131,6 +137,18 @@ export function OrdersTab({
       setFormError('Enter a valid USD trigger price greater than 0.');
       return;
     }
+
+    const trimmedLimit = limitInput.trim();
+    let limitPriceScaled = 0n;
+    if (trimmedLimit !== '' && trimmedLimit !== '0') {
+      const parsedLimit = parseUserInputScaled(trimmedLimit);
+      if (!parsedLimit) {
+        setFormError('Enter a valid optional Limit Floor Price (USD) or leave blank for market fill.');
+        return;
+      }
+      limitPriceScaled = parsedLimit;
+    }
+
     if (!isOperator) {
       setFormError('Authorize ShieldedTriggerOrders as an operator on cBNB before creating an order.');
       return;
@@ -140,6 +158,7 @@ export function OrdersTab({
       await onCreateOrder({
         amountScaled,
         triggerPriceScaled,
+        limitPriceScaled,
         isStopLoss,
         mirrorInPublicSim,
       });
@@ -330,6 +349,40 @@ export function OrdersTab({
                 </div>
               </div>
 
+              {/* Optional Limit Floor Price (Stop-Limit Scam-Wick Shield) */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label
+                    htmlFor="order-limit"
+                    className="text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Limit Floor Price (optional euint64)
+                  </label>
+                  <span className="hp-mono text-[11px] text-[var(--text-muted)]">
+                    Stop-Limit shield
+                  </span>
+                </div>
+                <input
+                  id="order-limit"
+                  type="text"
+                  inputMode="decimal"
+                  value={limitInput}
+                  onChange={(e) => setLimitInput(e.target.value)}
+                  placeholder="Blank or 0 = Market fill"
+                  className="hp-input hp-mono w-full rounded-xl px-3.5 py-2.5 text-sm font-medium"
+                />
+                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                  Skips scam-wicks below this encrypted floor and refunds cBNB branchlessly if a
+                  flash crash breaks it during the {checkTtlSeconds}s decrypt window.
+                </p>
+                {!isV3Contract && (
+                  <p className="mt-1 rounded-lg border border-[var(--accent-soft-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] text-[var(--warn-ink)]">
+                    Active deployment is v2 (read-only compatible). Deploy v3 with{' '}
+                    <code>npm run deploy:v3:bscTestnet</code> to submit Stop-Limit orders on-chain.
+                  </p>
+                )}
+              </div>
+
               {/* Mirror to client-side public simulation */}
               <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3 text-xs">
                 <input
@@ -437,14 +490,22 @@ export function OrdersTab({
                 const clear = decryptedOrders[idStr];
                 const settledPriceUsd = settledPrices[idStr];
                 const pending = order.pendingCheck;
+                const nowSec = nowChainSeconds();
                 const isPendingActive =
                   order.status === 1 &&
                   pending.active &&
-                  Number(pending.expiresAt) > nowChainSeconds();
+                  Number(pending.expiresAt) > nowSec;
                 const isPendingExpired =
                   order.status === 1 &&
                   pending.active &&
-                  Number(pending.expiresAt) <= nowChainSeconds();
+                  Number(pending.expiresAt) <= nowSec;
+                const effectiveCooldownUntil =
+                  pending.active && Number(pending.expiresAt) <= nowSec
+                    ? Number(pending.expiresAt) + checkCooldownSeconds
+                    : Number(pending.cooldownUntil);
+                const cooldownRemainingSec = Math.max(0, effectiveCooldownUntil - nowSec);
+                const isCooldownLockedForCaller =
+                  order.status === 1 && !isOwner && !isPendingActive && cooldownRemainingSec > 0;
 
                 const statusTone =
                   order.status === 2
@@ -497,8 +558,8 @@ export function OrdersTab({
                       )}
                     </div>
 
-                    {/* Values / Ciphertext Handles */}
-                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {/* Values / Ciphertext Handles (always visible even on SETTLED orders) */}
+                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                       <div className="hp-inset rounded-xl p-2.5">
                         <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                           Amount
@@ -534,6 +595,31 @@ export function OrdersTab({
                               value={order.triggerPriceHandle}
                               label="Copy trigger handle"
                             />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="hp-inset rounded-xl p-2.5">
+                        <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                          Limit Floor
+                        </div>
+                        {clear && clear.limitPrice !== null ? (
+                          <div className="hp-mono mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
+                            {clear.limitPrice === 0n ? 'Market (0)' : formatUsd(clear.limitPrice)}
+                          </div>
+                        ) : order.limitPriceHandle ? (
+                          <div className="mt-0.5 flex items-center justify-between gap-1">
+                            <span className="hp-mono truncate text-xs text-[var(--text-secondary)]">
+                              {formatShortHex(order.limitPriceHandle, 6, 4)}
+                            </span>
+                            <CopyButton
+                              value={order.limitPriceHandle}
+                              label="Copy limit price handle"
+                            />
+                          </div>
+                        ) : (
+                          <div className="hp-mono mt-0.5 text-xs text-[var(--text-muted)]">
+                            v2 (market)
                           </div>
                         )}
                       </div>
@@ -596,13 +682,22 @@ export function OrdersTab({
                         ) : (
                           <button
                             type="button"
-                            disabled={!address || isBusy || isWrongChain}
+                            disabled={!address || isBusy || isWrongChain || isCooldownLockedForCaller}
+                            title={
+                              isCooldownLockedForCaller
+                                ? `Cooldown active (${cooldownRemainingSec}s left) so trader can cancel unobstructed`
+                                : undefined
+                            }
                             onClick={() => void onRunCheck(order.id)}
                             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FFD208] px-3 text-xs font-semibold text-[#0A0A0A] transition hover:bg-[#F5C518] disabled:opacity-50"
                           >
                             <Crosshair className="h-3 w-3" />
                             <span>
-                              {isPendingExpired ? 'Run fresh check' : 'Check order'}
+                              {isCooldownLockedForCaller
+                                ? `Cooldown (${cooldownRemainingSec}s)`
+                                : isPendingExpired
+                                  ? 'Run fresh check'
+                                  : 'Check order'}
                             </span>
                           </button>
                         )}

@@ -1,17 +1,13 @@
 {
+  "version": "v3",
   "chainId": 97,
   "deployer": "0xb7c1b51b0976eefa8bba8b0d11e4d7da17c2f372",
-  "oracle": "0x249f5f738a6630ac43b4990ab41d88398e219a98",
+  "chainlinkFeed": "0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526",
+  "maxStaleAgeSeconds": 7200,
+  "oracle": "0xb09c4fa601c39c4882a199c4307473df9fb8223f",
   "cBNB": "0x5611b1621e76af2deffac8c6187d141e7ab029e9",
   "cUSDC": "0xbD875FBC6048461f703691793049Da082CeF9e78",
   "USDC": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
-  "orders": "0xc68984194910e4dd4062c6e5476b3b8aac2b6567",
-  "deployedAt": "2026-12-25T13:55:00.868Z",
-  "sampleCycleTxs": {
-    "createOrder": "0x5cd9713f2db39d00676f5a3c966f91fcf37f2d49957106245d26e40242f72bef",
-    "checkFalse": "0x969152c74ada956c1d8a59c8239e60258ccbb2bc0cdd089de514706baf2aff10",
-    "finalizeFalse": "0x88f5d1924d8284ed4431e725ebb5a875813bebc816767a1d48133506971812de",
-    "checkTrue": "0x869524ba327ad22a4c6ec21083d7c0b6286101e4fd3c83d24d02e7c8cb59586f",
-    "finalizeSettle": "0x606ce69f39a993407a8356b9f234acb838e5e5a71bcd4c21ac2d19170e73d468"
-  }
+  "orders": "0xe226731d232cb6b801b6d683e481750af7aec440",
+  "deployedAt": "2026-12-28T19:22:11.236Z"
 }

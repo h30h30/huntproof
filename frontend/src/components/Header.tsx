@@ -108,12 +108,12 @@ export function Header({
         <div className="order-2 flex items-center gap-2 lg:order-3">
           {/* Live Oracle Pill */}
           <div
-            title="Live price read from MockPriceOracle on BSC Testnet (simulated testnet feed)"
+            title="Live BNB/USD price from Chainlink AggregatorV3 on BSC Testnet"
             className="hidden items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 sm:flex"
           >
-            <span className="hp-pulse-soft h-2 w-2 rounded-full bg-[#FFD208] ring-2 ring-[#FFD208]/30" />
+            <span className="hp-pulse-soft h-2 w-2 rounded-full bg-[var(--success-ink)] ring-2 ring-[var(--success-ink)]/30" />
             <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              BNB SIM
+              BNB/USD
             </span>
             <span className="hp-mono text-xs font-semibold text-[var(--text-primary)]">
               {oraclePriceUsd !== null ? formatUsd(oraclePriceUsd) : '--'}

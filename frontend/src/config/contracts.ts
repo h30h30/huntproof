@@ -12,15 +12,22 @@ export const PRIMARY_RPC_URL = 'https://bsc-testnet-rpc.publicnode.com';
 export const FALLBACK_RPC_URL = 'https://data-seed-prebsc-1-s1.bnbchain.org:8545';
 export const EXPLORER_URL = 'https://testnet.bscscan.com';
 
+const ENV_ORDERS = (import.meta.env.VITE_ORDERS_ADDRESS as string | undefined)?.trim();
+const ENV_ORACLE = (import.meta.env.VITE_ORACLE_ADDRESS as string | undefined)?.trim();
+
+export const CHAINLINK_BNB_USD_FEED = '0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526' as Address;
+
 export const CONTRACTS = {
-  orders: '0xc68984194910e4dd4062c6e5476b3b8aac2b6567' as Address,
-  oracle: '0x249f5f738a6630ac43b4990ab41d88398e219a98' as Address,
+  orders: (ENV_ORDERS || '0xe226731d232cb6b801b6d683e481750af7aec440') as Address,
+  oracle: (ENV_ORACLE || '0xb09c4fa601c39c4882a199c4307473df9fb8223f') as Address,
   cBNB: '0x5611b1621e76af2deffac8c6187d141e7ab029e9' as Address,
   cUSDC: '0xbD875FBC6048461f703691793049Da082CeF9e78' as Address,
   USDC: '0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC' as Address,
 } as const;
 
 export const CHECK_TTL_SECONDS = 90;
+export const CHECK_COOLDOWN_SECONDS = 60;
+export const CHAINLINK_MAX_STALE_AGE_SECONDS = 7_200;
 export const DEFAULT_ORACLE_MIN = 400;
 export const DEFAULT_ORACLE_MAX = 800;
 
@@ -193,6 +200,86 @@ export const CONFIDENTIAL_TOKEN_ABI = [
   },
 ] as const;
 
+export const CHAINLINK_AGGREGATOR_ABI = [
+  {
+    type: 'function',
+    name: 'decimals',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint8' }],
+  },
+  {
+    type: 'function',
+    name: 'description',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'string' }],
+  },
+  {
+    type: 'function',
+    name: 'latestRoundData',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [
+      { name: 'roundId', type: 'uint80' },
+      { name: 'answer', type: 'int256' },
+      { name: 'startedAt', type: 'uint256' },
+      { name: 'updatedAt', type: 'uint256' },
+      { name: 'answeredInRound', type: 'uint80' },
+    ],
+  },
+] as const;
+
+export const CHAINLINK_ORACLE_ABI = [
+  {
+    type: 'function',
+    name: 'getPrice',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint64' }],
+  },
+  {
+    type: 'function',
+    name: 'getPriceWithMetadata',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [
+      { name: 'price', type: 'uint64' },
+      { name: 'updatedAt', type: 'uint256' },
+      { name: 'roundId', type: 'uint80' },
+    ],
+  },
+] as const;
+
+export const SHIELDED_ORDERS_V2_READ_ABI = [
+  {
+    type: 'function',
+    name: 'orders',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'uint256' }],
+    outputs: [
+      { name: 'trader', type: 'address' },
+      { name: 'amount', type: 'bytes32' },
+      { name: 'triggerPrice', type: 'bytes32' },
+      { name: 'isStopLoss', type: 'bytes32' },
+      { name: 'status', type: 'uint8' },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'pendingChecks',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'uint256' }],
+    outputs: [
+      { name: 'checkId', type: 'uint64' },
+      { name: 'snapshotPrice', type: 'uint64' },
+      { name: 'expiresAt', type: 'uint64' },
+      { name: 'triggeredHandle', type: 'bytes32' },
+      { name: 'active', type: 'bool' },
+    ],
+  },
+] as const;
+
 export const SHIELDED_ORDERS_ABI = [
   {
     type: 'function',
@@ -204,6 +291,13 @@ export const SHIELDED_ORDERS_ABI = [
   {
     type: 'function',
     name: 'CHECK_TTL',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint64' }],
+  },
+  {
+    type: 'function',
+    name: 'CHECK_COOLDOWN',
     stateMutability: 'view',
     inputs: [],
     outputs: [{ name: '', type: 'uint64' }],
@@ -252,6 +346,7 @@ export const SHIELDED_ORDERS_ABI = [
       { name: 'trader', type: 'address' },
       { name: 'amount', type: 'bytes32' },
       { name: 'triggerPrice', type: 'bytes32' },
+      { name: 'limitPrice', type: 'bytes32' },
       { name: 'isStopLoss', type: 'bytes32' },
       { name: 'status', type: 'uint8' },
     ],
@@ -267,6 +362,7 @@ export const SHIELDED_ORDERS_ABI = [
       { name: 'expiresAt', type: 'uint64' },
       { name: 'triggeredHandle', type: 'bytes32' },
       { name: 'active', type: 'bool' },
+      { name: 'cooldownUntil', type: 'uint64' },
     ],
   },
   {
@@ -276,6 +372,7 @@ export const SHIELDED_ORDERS_ABI = [
     inputs: [
       { name: 'encAmount', type: 'bytes32' },
       { name: 'encTriggerPrice', type: 'bytes32' },
+      { name: 'encLimitPrice', type: 'bytes32' },
       { name: 'encIsStopLoss', type: 'bytes32' },
       { name: 'inputProof', type: 'bytes' },
     ],
@@ -373,6 +470,11 @@ export const SHIELDED_ORDERS_ABI = [
   },
   {
     type: 'error',
+    name: 'CheckCooldownActive',
+    inputs: [],
+  },
+  {
+    type: 'error',
     name: 'InvalidCheck',
     inputs: [],
   },
@@ -450,17 +552,24 @@ export const VERIFIED_V2_SETTLED_PRICES: Readonly<Record<string, number>> = {
 export const CONTRACT_DIRECTORY = [
   {
     key: 'orders',
-    label: 'ShieldedTriggerOrders',
-    role: 'Orderbook, homomorphic checks, KMS signature verification, and settlement vault',
+    label: 'ShieldedTriggerOrders v3',
+    role: 'Confidential Stop-Loss, Take-Profit, and Stop-Limit engine with 60s cooldown & vault settlement',
     address: CONTRACTS.orders,
     standard: 'FHEVM + ERC-7984',
   },
   {
     key: 'oracle',
-    label: 'MockPriceOracle',
-    role: 'Simulated BNB/USD price feed (6 decimals) for testnet stop-hunt demonstrations',
+    label: 'ChainlinkPriceOracle Adapter',
+    role: 'Read-only adapter normalizing Chainlink BNB/USD to 6-decimal uint64 with staleness & round checks',
     address: CONTRACTS.oracle,
-    standard: 'Testnet Simulation',
+    standard: 'Chainlink Adapter',
+  },
+  {
+    key: 'chainlinkFeed',
+    label: 'Chainlink BNB/USD Feed (AggregatorV3)',
+    role: 'Decentralized BNB/USD price feed on BSC Testnet (8 decimals, maxStaleAge = 7200s)',
+    address: CHAINLINK_BNB_USD_FEED,
+    standard: 'Chainlink Feed',
   },
   {
     key: 'cBNB',

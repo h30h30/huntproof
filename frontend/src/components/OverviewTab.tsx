@@ -24,6 +24,7 @@ import {
 } from '../lib/format';
 import type {
   ActiveOperation,
+  ChainlinkFeedState,
   NavTab,
   OnChainOrder,
   PricePoint,
@@ -41,6 +42,7 @@ import { StatusBadge } from './StatusBadge';
 interface OverviewTabProps {
   theme: ThemeMode;
   oraclePriceUsd: number | null;
+  chainlinkFeed: ChainlinkFeedState | null;
   spotPriceUsd: number | null;
   spotSource: SpotPriceSource | null;
   isFetchingSpot: boolean;
@@ -55,12 +57,10 @@ interface OverviewTabProps {
   probes: ProbeLogEntry[];
   isConnected: boolean;
   isWrongChain: boolean;
-  isUpdatingOracle: boolean;
   isBusy: boolean;
   activeOperation: ActiveOperation | null;
   sdkWarmed: boolean;
   onDismissOperation: () => void;
-  onSetOraclePrice: (price: number) => Promise<unknown>;
   onRunCheck: (orderId: bigint) => Promise<unknown>;
   onResumeCheck: (order: OnChainOrder) => Promise<unknown>;
   onTriggerPublicHunt: () => void;
@@ -75,6 +75,7 @@ interface OverviewTabProps {
 export function OverviewTab({
   theme,
   oraclePriceUsd,
+  chainlinkFeed,
   spotPriceUsd,
   spotSource,
   isFetchingSpot,
@@ -89,12 +90,10 @@ export function OverviewTab({
   probes,
   isConnected,
   isWrongChain,
-  isUpdatingOracle,
   isBusy,
   activeOperation,
   sdkWarmed,
   onDismissOperation,
-  onSetOraclePrice,
   onRunCheck,
   onResumeCheck,
   onTriggerPublicHunt,
@@ -186,15 +185,17 @@ export function OverviewTab({
         <div className="hp-card rounded-2xl p-4">
           <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
             <span>BNB / USD Oracle</span>
-            <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--warn-ink)]">
-              SIM
+            <span className="rounded bg-[var(--success-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-ink)]">
+              LIVE
             </span>
           </div>
           <div className="hp-mono mt-2 text-2xl font-bold text-[var(--text-primary)]">
             {oraclePriceUsd !== null ? formatUsd(oraclePriceUsd) : 'Loading...'}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-            Live read from MockPriceOracle
+            {chainlinkFeed
+              ? `Chainlink · updated ${formatTimeAgo(chainlinkFeed.updatedAtSec * 1000)}`
+              : 'Chainlink AggregatorV3 feed'}
           </div>
         </div>
 
@@ -260,18 +261,14 @@ export function OverviewTab({
         selectedOrderId={selectedOrder?.id.toString() ?? null}
       />
 
-      {/* Oracle Simulation Control Bar */}
+      {/* Live Chainlink Price Feed Status */}
       <OracleControlBar
+        chainlinkFeed={chainlinkFeed}
         currentPriceUsd={oraclePriceUsd}
         spotPriceUsd={spotPriceUsd}
         spotSource={spotSource}
         isFetchingSpot={isFetchingSpot}
-        isConnected={isConnected}
-        isWrongChain={isWrongChain}
-        isUpdating={isUpdatingOracle}
         onRefreshSpot={onRefreshSpot}
-        onSetPrice={onSetOraclePrice}
-        onConnectPrompt={onOpenWalletModal}
       />
 
       {/* Public vs. Shielded Stop-Hunting Arena */}
@@ -517,8 +514,8 @@ export function OverviewTab({
 
                 {selectedOrder && (
                   <>
-                    {/* Ciphertext handles visible to hunters */}
-                    <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {/* Ciphertext handles visible to hunters (even after SETTLED) */}
+                    <div className="mt-4 grid grid-cols-2 gap-2">
                       <div className="hp-inset rounded-xl p-2.5">
                         <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                           Amount (euint64)
@@ -537,6 +534,16 @@ export function OverviewTab({
                       </div>
                       <div className="hp-inset rounded-xl p-2.5">
                         <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                          Limit Floor (euint64)
+                        </div>
+                        <div className="hp-mono mt-0.5 truncate text-xs font-medium text-[var(--text-primary)]">
+                          {selectedOrder.limitPriceHandle
+                            ? formatShortHex(selectedOrder.limitPriceHandle, 6, 4)
+                            : 'v2 (no limit)'}
+                        </div>
+                      </div>
+                      <div className="hp-inset rounded-xl p-2.5">
+                        <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                           Side (ebool)
                         </div>
                         <div className="hp-mono mt-0.5 truncate text-xs font-medium text-[var(--text-primary)]">
@@ -544,6 +551,10 @@ export function OverviewTab({
                         </div>
                       </div>
                     </div>
+                    <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+                      All encrypted order parameters stay ciphertext handles on-chain even after
+                      settlement.
+                    </p>
 
                     {/* Simulated hunter burn stats */}
                     <div className="mt-3 grid grid-cols-2 gap-2">
@@ -678,9 +689,9 @@ export function OverviewTab({
 
         {probes.length === 0 ? (
           <div className="hp-inset rounded-xl p-6 text-center text-xs text-[var(--text-muted)]">
-            No probe logs captured in the recent block window yet. Adjust the oracle price and click{' '}
+            No probe logs captured in the recent block window yet. Open a shielded order and click{' '}
             <strong className="text-[var(--text-primary)]">Run blind check</strong> to record your
-            first live FHEVM probe.
+            first live FHEVM probe against the Chainlink oracle.
           </div>
         ) : (
           <div className="overflow-x-auto">

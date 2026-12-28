@@ -100,6 +100,9 @@ export function friendlyErrorMessage(err: unknown): string {
   if (lower.includes('checkstillactive')) {
     return 'An active pending check is in progress (cancel and re-check are locked). Resume finalization or wait for the 90s CHECK_TTL to expire.';
   }
+  if (lower.includes('checkcooldownactive')) {
+    return 'Non-trader re-check is locked during the 60s CHECK_COOLDOWN window so the trader can cancel unobstructed.';
+  }
   if (lower.includes('checkexpired')) {
     return 'The pending check expired past its 90s CHECK_TTL window. Start a fresh checkOrder probe or cancel the order.';
   }

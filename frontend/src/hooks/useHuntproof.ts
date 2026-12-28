@@ -9,14 +9,16 @@ import {
 } from 'viem';
 import {
   BSC_TESTNET_CHAIN,
+  CHAINLINK_AGGREGATOR_ABI,
+  CHAINLINK_BNB_USD_FEED,
+  CHAINLINK_ORACLE_ABI,
+  CHECK_COOLDOWN_SECONDS,
   CHECK_TTL_SECONDS,
   CONFIDENTIAL_TOKEN_ABI,
   CONTRACTS,
-  ORACLE_ABI,
   SCALE,
   SHIELDED_ORDERS_ABI,
-  VERIFIED_V2_PROBES,
-  VERIFIED_V2_SETTLED_PRICES,
+  SHIELDED_ORDERS_V2_READ_ABI,
   ZERO_HANDLE,
 } from '../config/contracts';
 import { publicClient } from '../lib/clients';
@@ -30,9 +32,9 @@ import {
   saveStoredPublicDemo,
 } from '../lib/storage';
 import { getZamaSdk } from '../lib/zama';
-import { priceUsdToScaledCents, roundToCents } from '../lib/spotPrice';
 import type {
   ActiveOperation,
+  ChainlinkFeedState,
   DecryptedOrderTerms,
   OnChainOrder,
   OrderStatus,
@@ -121,7 +123,10 @@ export function useHuntproof({
   onRefreshNativeBalance,
 }: UseHuntproofParams) {
   const [oraclePriceRaw, setOraclePriceRaw] = useState<bigint | null>(null);
+  const [chainlinkFeed, setChainlinkFeed] = useState<ChainlinkFeedState | null>(null);
   const [checkTtlSeconds, setCheckTtlSeconds] = useState<number>(CHECK_TTL_SECONDS);
+  const [checkCooldownSeconds, setCheckCooldownSeconds] = useState<number>(CHECK_COOLDOWN_SECONDS);
+  const [isV3Contract, setIsV3Contract] = useState<boolean>(false);
   const [nextOrderId, setNextOrderId] = useState<bigint>(1n);
   const [orders, setOrders] = useState<OnChainOrder[]>([]);
   const [balances, setBalances] = useState<TokenBalancesState>(INITIAL_BALANCES);
@@ -135,42 +140,13 @@ export function useHuntproof({
 
   const [isMinting, setIsMinting] = useState<boolean>(false);
   const [isAuthorizing, setIsAuthorizing] = useState<boolean>(false);
-  const [isUpdatingOracle, setIsUpdatingOracle] = useState<boolean>(false);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation | null>(null);
   const [decryptedOrders, setDecryptedOrders] = useState<Record<string, DecryptedOrderTerms>>({});
 
-  const [probes, setProbes] = useState<ProbeLogEntry[]>(() => {
-    const byKey = new Map<string, ProbeLogEntry>();
-    for (const entry of VERIFIED_V2_PROBES) {
-      byKey.set(`${entry.orderId}-${entry.checkId}`, entry);
-    }
-    for (const entry of loadStoredProbes()) {
-      const key = `${entry.orderId}-${entry.checkId}`;
-      const existing = byKey.get(key);
-      if (!existing) {
-        byKey.set(key, entry);
-      } else {
-        byKey.set(key, {
-          ...existing,
-          ...entry,
-          checkTxHash: entry.checkTxHash ?? existing.checkTxHash,
-          finalizeTxHash: entry.finalizeTxHash ?? existing.finalizeTxHash,
-          decryptLatencyMs: entry.decryptLatencyMs ?? existing.decryptLatencyMs,
-          triggeredHandle: entry.triggeredHandle ?? existing.triggeredHandle,
-          simulatedHunterCostUsd:
-            entry.simulatedHunterCostUsd > 0
-              ? entry.simulatedHunterCostUsd
-              : existing.simulatedHunterCostUsd,
-        });
-      }
-    }
-    return Array.from(byKey.values()).sort((a, b) => b.timestamp - a.timestamp);
-  });
+  const [probes, setProbes] = useState<ProbeLogEntry[]>(() => loadStoredProbes());
   const [priceHistory, setPriceHistory] = useState<PricePoint[]>(() => loadStoredPriceHistory());
-  const [settledPriceMap, setSettledPriceMap] = useState<Record<string, number>>(() => ({
-    ...VERIFIED_V2_SETTLED_PRICES,
-  }));
+  const [settledPriceMap, setSettledPriceMap] = useState<Record<string, number>>({});
   const [publicDemo, setPublicDemo] = useState<PublicDemoOrder>(() => loadStoredPublicDemo());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [sdkWarmed, setSdkWarmed] = useState<boolean>(false);
@@ -469,40 +445,111 @@ export function useHuntproof({
     async (silent = false) => {
       if (!silent) setIsRefreshing(true);
       try {
-        const [priceRes, nextIdRes, ttlRes, vaultHandleRes, latestBlock] = await Promise.all([
-          publicClient.readContract({
-            address: CONTRACTS.oracle,
-            abi: ORACLE_ABI,
-            functionName: 'getPrice',
-          }),
-          publicClient.readContract({
-            address: CONTRACTS.orders,
-            abi: SHIELDED_ORDERS_ABI,
-            functionName: 'nextOrderId',
-          }),
-          publicClient
-            .readContract({
+        // Read live Chainlink BNB/USD feed (adapter first, then direct AggregatorV3 fallback)
+        const readLiveFeed = async (): Promise<{ priceRaw: bigint; state: ChainlinkFeedState }> => {
+          try {
+            const [price, updatedAt, roundId] = await publicClient.readContract({
+              address: CONTRACTS.oracle,
+              abi: CHAINLINK_ORACLE_ABI,
+              functionName: 'getPriceWithMetadata',
+            });
+            return {
+              priceRaw: price,
+              state: {
+                priceUsd: scaledToNumber(price),
+                updatedAtSec: Number(updatedAt),
+                roundId: roundId.toString(),
+                description: 'BNB / USD',
+                sourceAddress: CONTRACTS.oracle,
+                isAdapter: true,
+              },
+            };
+          } catch {
+            const [decimals, description, roundData] = await Promise.all([
+              publicClient.readContract({
+                address: CHAINLINK_BNB_USD_FEED,
+                abi: CHAINLINK_AGGREGATOR_ABI,
+                functionName: 'decimals',
+              }),
+              publicClient
+                .readContract({
+                  address: CHAINLINK_BNB_USD_FEED,
+                  abi: CHAINLINK_AGGREGATOR_ABI,
+                  functionName: 'description',
+                })
+                .catch(() => 'BNB / USD'),
+              publicClient.readContract({
+                address: CHAINLINK_BNB_USD_FEED,
+                abi: CHAINLINK_AGGREGATOR_ABI,
+                functionName: 'latestRoundData',
+              }),
+            ]);
+            const [roundId, answer, , updatedAt] = roundData;
+            const dec = Number(decimals);
+            const unsigned = answer > 0n ? answer : 0n;
+            const normalized =
+              dec > 6
+                ? unsigned / 10n ** BigInt(dec - 6)
+                : dec < 6
+                  ? unsigned * 10n ** BigInt(6 - dec)
+                  : unsigned;
+            return {
+              priceRaw: normalized,
+              state: {
+                priceUsd: scaledToNumber(normalized),
+                updatedAtSec: Number(updatedAt),
+                roundId: roundId.toString(),
+                description,
+                sourceAddress: CHAINLINK_BNB_USD_FEED,
+                isAdapter: false,
+              },
+            };
+          }
+        };
+
+        const [feedRes, nextIdRes, ttlRes, cooldownRes, vaultHandleRes, latestBlock] =
+          await Promise.all([
+            readLiveFeed(),
+            publicClient.readContract({
               address: CONTRACTS.orders,
               abi: SHIELDED_ORDERS_ABI,
-              functionName: 'CHECK_TTL',
-            })
-            .catch(() => BigInt(CHECK_TTL_SECONDS)),
-          publicClient
-            .readContract({
-              address: CONTRACTS.cUSDC,
-              abi: CONFIDENTIAL_TOKEN_ABI,
-              functionName: 'confidentialBalanceOf',
-              args: [CONTRACTS.orders],
-            })
-            .catch(() => ZERO_HANDLE),
-          publicClient.getBlock().catch(() => null),
-        ]);
+              functionName: 'nextOrderId',
+            }),
+            publicClient
+              .readContract({
+                address: CONTRACTS.orders,
+                abi: SHIELDED_ORDERS_ABI,
+                functionName: 'CHECK_TTL',
+              })
+              .catch(() => BigInt(CHECK_TTL_SECONDS)),
+            publicClient
+              .readContract({
+                address: CONTRACTS.orders,
+                abi: SHIELDED_ORDERS_ABI,
+                functionName: 'CHECK_COOLDOWN',
+              })
+              .then((val) => ({ ok: true as const, val }))
+              .catch(() => ({ ok: false as const, val: BigInt(CHECK_COOLDOWN_SECONDS) })),
+            publicClient
+              .readContract({
+                address: CONTRACTS.cUSDC,
+                abi: CONFIDENTIAL_TOKEN_ABI,
+                functionName: 'confidentialBalanceOf',
+                args: [CONTRACTS.orders],
+              })
+              .catch(() => ZERO_HANDLE),
+            publicClient.getBlock().catch(() => null),
+          ]);
 
-        const priceVal = priceRes as bigint;
+        const priceVal = feedRes.priceRaw;
         const nextIdVal = nextIdRes as bigint;
+        const detectedV3 = cooldownRes.ok;
         setOraclePriceRaw(priceVal);
+        setChainlinkFeed(feedRes.state);
         setNextOrderId(nextIdVal);
         setCheckTtlSeconds(Number(ttlRes));
+        setCheckCooldownSeconds(Number(cooldownRes.val));
+        setIsV3Contract(detectedV3);
 
         if (latestBlock) {
           const offset = Number(latestBlock.timestamp) - Math.floor(Date.now() / 1000);
@@ -515,13 +562,13 @@ export function useHuntproof({
           if (!last || Math.abs(last.priceUsd - priceUsd) > 0.0001) {
             return [
               ...prev,
-              { priceUsd, timestamp: Date.now(), label: last ? 'Oracle tick' : 'Live baseline' },
+              { priceUsd, timestamp: Date.now(), label: last ? 'Chainlink tick' : 'Chainlink live' },
             ].slice(-48);
           }
           return prev;
         });
 
-        // Read all existing orders (newest first, cap at 50 for fast reads)
+        // Read all existing orders (v3 6-field tuple with graceful v2 fallback)
         const total = nextIdVal > 1n ? Number(nextIdVal - 1n) : 0;
         const startId = Math.max(1, total - 49);
         const ids: bigint[] = [];
@@ -533,16 +580,66 @@ export function useHuntproof({
           const fetchedOrders = await Promise.all(
             ids.map(async (id): Promise<OnChainOrder | null> => {
               try {
+                if (detectedV3) {
+                  const [orderTuple, pendingTuple] = await Promise.all([
+                    publicClient.readContract({
+                      address: CONTRACTS.orders,
+                      abi: SHIELDED_ORDERS_ABI,
+                      functionName: 'orders',
+                      args: [id],
+                    }),
+                    publicClient.readContract({
+                      address: CONTRACTS.orders,
+                      abi: SHIELDED_ORDERS_ABI,
+                      functionName: 'pendingChecks',
+                      args: [id],
+                    }),
+                  ]);
+                  const [
+                    trader,
+                    amountHandle,
+                    triggerPriceHandle,
+                    limitPriceHandle,
+                    isStopLossHandle,
+                    status,
+                  ] = orderTuple;
+                  const [
+                    checkId,
+                    snapshotPrice,
+                    expiresAt,
+                    triggeredHandle,
+                    active,
+                    cooldownUntil,
+                  ] = pendingTuple;
+                  return {
+                    id,
+                    trader,
+                    amountHandle,
+                    triggerPriceHandle,
+                    limitPriceHandle,
+                    isStopLossHandle,
+                    status: Number(status) as OrderStatus,
+                    pendingCheck: {
+                      checkId,
+                      snapshotPrice,
+                      expiresAt,
+                      triggeredHandle,
+                      active,
+                      cooldownUntil,
+                    },
+                  };
+                }
+
                 const [orderTuple, pendingTuple] = await Promise.all([
                   publicClient.readContract({
                     address: CONTRACTS.orders,
-                    abi: SHIELDED_ORDERS_ABI,
+                    abi: SHIELDED_ORDERS_V2_READ_ABI,
                     functionName: 'orders',
                     args: [id],
                   }),
                   publicClient.readContract({
                     address: CONTRACTS.orders,
-                    abi: SHIELDED_ORDERS_ABI,
+                    abi: SHIELDED_ORDERS_V2_READ_ABI,
                     functionName: 'pendingChecks',
                     args: [id],
                   }),
@@ -555,6 +652,7 @@ export function useHuntproof({
                   trader,
                   amountHandle,
                   triggerPriceHandle,
+                  limitPriceHandle: null,
                   isStopLossHandle,
                   status: Number(status) as OrderStatus,
                   pendingCheck: {
@@ -563,6 +661,7 @@ export function useHuntproof({
                     expiresAt,
                     triggeredHandle,
                     active,
+                    cooldownUntil: 0n,
                   },
                 };
               } catch {
@@ -763,64 +862,7 @@ export function useHuntproof({
     [requireReadyWallet, pushToast, refreshChainState, onRefreshNativeBalance],
   );
 
-  // 3) Set simulated on-chain oracle price (exact cent precision)
-  const setOraclePrice = useCallback(
-    async (priceUsd: number) => {
-      setIsUpdatingOracle(true);
-      try {
-        const { address: account, walletClient: wc } = requireReadyWallet();
-        const roundedUsd = roundToCents(priceUsd);
-        const scaled = priceUsdToScaledCents(roundedUsd);
-        const hash = await wc.writeContract({
-          address: CONTRACTS.oracle,
-          abi: ORACLE_ABI,
-          functionName: 'setPrice',
-          args: [scaled],
-          account,
-          chain: BSC_TESTNET_CHAIN,
-        });
-        pushToast({
-          tone: 'info',
-          title: `Setting oracle to $${roundedUsd.toFixed(2)}`,
-          detail: 'Submitting price update to MockPriceOracle.',
-          txHash: hash,
-        });
-        await publicClient.waitForTransactionReceipt({ hash });
-        setOraclePriceRaw(scaled);
-        setPriceHistory((prev) =>
-          [
-            ...prev,
-            {
-              priceUsd: roundedUsd,
-              timestamp: Date.now(),
-              label: `Manual set ($${roundedUsd.toFixed(2)})`,
-              txHash: hash,
-            },
-          ].slice(-48),
-        );
-        pushToast({
-          tone: 'success',
-          title: `Oracle updated to $${roundedUsd.toFixed(2)}`,
-          detail: 'On-chain oracle price is now live for checkOrder probes.',
-          txHash: hash,
-        });
-        await Promise.all([refreshChainState(true), onRefreshNativeBalance(account)]);
-        return hash;
-      } catch (err) {
-        pushToast({
-          tone: 'error',
-          title: 'Oracle update failed',
-          detail: friendlyErrorMessage(err),
-        });
-        throw err;
-      } finally {
-        setIsUpdatingOracle(false);
-      }
-    },
-    [requireReadyWallet, pushToast, refreshChainState, onRefreshNativeBalance],
-  );
-
-  // 4) Locally decrypt cBNB and cUSDCMock handles via EIP-712 permit
+  // 3) Locally decrypt cBNB and cUSDCMock handles via EIP-712 permit
   const decryptBalances = useCallback(async () => {
     const { address: account, walletClient: wc } = requireReadyWallet();
     const items: { encryptedValue: Hex; contractAddress: Address }[] = [];
@@ -951,17 +993,31 @@ export function useHuntproof({
       try {
         const sdk = getZamaSdk({ walletClient: wc, account, ethereum });
         const t0 = Date.now();
-        const res = await sdk.decryption.decryptValues([
+        const decryptList: { encryptedValue: Hex; contractAddress: Address }[] = [
           { encryptedValue: order.amountHandle, contractAddress: CONTRACTS.orders },
           { encryptedValue: order.triggerPriceHandle, contractAddress: CONTRACTS.orders },
-          { encryptedValue: order.isStopLossHandle, contractAddress: CONTRACTS.orders },
-        ]);
+        ];
+        if (order.limitPriceHandle) {
+          decryptList.push({
+            encryptedValue: order.limitPriceHandle,
+            contractAddress: CONTRACTS.orders,
+          });
+        }
+        decryptList.push({
+          encryptedValue: order.isStopLossHandle,
+          contractAddress: CONTRACTS.orders,
+        });
+
+        const res = await sdk.decryption.decryptValues(decryptList);
         setSdkWarmed(true);
         const elapsed = Date.now() - t0;
 
         const terms: DecryptedOrderTerms = {
           amount: toClearBigInt(findDecryptedValue(res, order.amountHandle)),
           triggerPrice: toClearBigInt(findDecryptedValue(res, order.triggerPriceHandle)),
+          limitPrice: order.limitPriceHandle
+            ? toClearBigInt(findDecryptedValue(res, order.limitPriceHandle))
+            : null,
           isStopLoss: toClearBool(findDecryptedValue(res, order.isStopLossHandle)),
           decryptedAt: Date.now(),
         };
@@ -987,21 +1043,28 @@ export function useHuntproof({
     [requireReadyWallet, ethereum, pushToast, updateStep],
   );
 
-  // 6) Create shielded order (encrypt via @zama-fhe/sdk + createOrder)
+  // 6) Create shielded order (encrypt via @zama-fhe/sdk + v3 createOrder with limitPrice)
   const createOrder = useCallback(
     async (params: {
       amountScaled: bigint;
       triggerPriceScaled: bigint;
+      limitPriceScaled: bigint;
       isStopLoss: boolean;
       mirrorInPublicSim: boolean;
     }) => {
       const { address: account, walletClient: wc } = requireReadyWallet();
+      if (!isV3Contract) {
+        const msg =
+          'Connected ShieldedTriggerOrders contract is v2 (missing limitPrice). Deploy v3 via npm run deploy:v3:bscTestnet and set VITE_ORDERS_ADDRESS.';
+        pushToast({ tone: 'warning', title: 'v3 contract required', detail: msg });
+        throw new Error(msg);
+      }
       const startedAt = Date.now();
 
       setActiveOperation({
         kind: 'createOrder',
         title: 'Creating shielded trigger order',
-        subtitle: 'Encrypting size, trigger price, and direction with FHEVM before submission',
+        subtitle: 'Encrypting size, trigger, limit floor, and direction with FHEVM before submission',
         startedAt,
         steps: [
           {
@@ -1034,6 +1097,7 @@ export function useHuntproof({
           values: [
             { type: 'euint64', value: params.amountScaled },
             { type: 'euint64', value: params.triggerPriceScaled },
+            { type: 'euint64', value: params.limitPriceScaled },
             { type: 'ebool', value: params.isStopLoss },
           ],
           contractAddress: CONTRACTS.orders,
@@ -1056,6 +1120,7 @@ export function useHuntproof({
             encrypted.encryptedValues[0],
             encrypted.encryptedValues[1],
             encrypted.encryptedValues[2],
+            encrypted.encryptedValues[3],
             encrypted.inputProof,
           ],
           account,
@@ -1100,6 +1165,7 @@ export function useHuntproof({
             [orderIdStr]: {
               amount: params.amountScaled,
               triggerPrice: params.triggerPriceScaled,
+              limitPrice: params.limitPriceScaled,
               isStopLoss: params.isStopLoss,
               decryptedAt: Date.now(),
             },
@@ -1145,6 +1211,7 @@ export function useHuntproof({
     },
     [
       requireReadyWallet,
+      isV3Contract,
       sdkWarmed,
       ethereum,
       updateStep,
@@ -1558,7 +1625,10 @@ export function useHuntproof({
   return {
     oraclePriceRaw,
     oraclePriceUsd,
+    chainlinkFeed,
     checkTtlSeconds,
+    checkCooldownSeconds,
+    isV3Contract,
     nextOrderId,
     orders,
     settledPrices,
@@ -1572,7 +1642,6 @@ export function useHuntproof({
     rpcError,
     isMinting,
     isAuthorizing,
-    isUpdatingOracle,
     cancellingOrderId,
     activeOperation,
     isBusy,
@@ -1587,7 +1656,6 @@ export function useHuntproof({
     dismissOperation,
     faucetMint,
     authorizeOperator,
-    setOraclePrice,
     decryptBalances,
     decryptOwnOrder,
     createOrder,

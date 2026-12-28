@@ -12,6 +12,7 @@ export interface PendingCheckState {
   expiresAt: bigint;
   triggeredHandle: Hex;
   active: boolean;
+  cooldownUntil: bigint;
 }
 
 export interface OnChainOrder {
@@ -19,6 +20,7 @@ export interface OnChainOrder {
   trader: Address;
   amountHandle: Hex;
   triggerPriceHandle: Hex;
+  limitPriceHandle: Hex | null;
   isStopLossHandle: Hex;
   status: OrderStatus;
   pendingCheck: PendingCheckState;
@@ -27,8 +29,18 @@ export interface OnChainOrder {
 export interface DecryptedOrderTerms {
   amount: bigint;
   triggerPrice: bigint;
+  limitPrice: bigint | null;
   isStopLoss: boolean;
   decryptedAt: number;
+}
+
+export interface ChainlinkFeedState {
+  priceUsd: number;
+  updatedAtSec: number;
+  roundId: string;
+  description: string;
+  sourceAddress: Address;
+  isAdapter: boolean;
 }
 
 export interface WalletProviderOption {
