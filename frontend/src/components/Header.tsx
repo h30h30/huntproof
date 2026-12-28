@@ -141,13 +141,13 @@ export function Header({
           >
             {theme === 'dark' ? (
               <>
-                <Sun className="h-3.5 w-3.5 text-[#FFD208]" />
-                <span className="hidden sm:inline">Day</span>
+                <Moon className="h-3.5 w-3.5 text-[#FFD208]" />
+                <span className="hidden sm:inline">Night</span>
               </>
             ) : (
               <>
-                <Moon className="h-3.5 w-3.5 text-[var(--text-primary)]" />
-                <span className="hidden sm:inline">Night</span>
+                <Sun className="h-3.5 w-3.5 text-[#D97706]" />
+                <span className="hidden sm:inline">Day</span>
               </>
             )}
           </button>
