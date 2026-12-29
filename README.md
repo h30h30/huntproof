@@ -6,7 +6,7 @@ Huntproof is a confidential **Stop-Loss**, **Take-Profit**, and **Stop-Limit** p
 
 - **Repository:** [github.com/h30h30/huntproof](https://github.com/h30h30/huntproof)
 - **Live App:** [huntproof.vercel.app](https://huntproof.vercel.app/)
-- **Demo Video:** [Google Drive](https://drive.google.com/file/d/1jIn0RsXxNPEA4IwUF6nGgqKD6NnQu1SB/view)
+- **Demo Video:** [Google Drive](https://drive.google.com/file/d/1cWJUHy6Ks_Id7nIDchlRpYqMa0gDbSxz/view)
 - **Network:** BNB Smart Chain Testnet (Chain ID `97`)
 
 ---
