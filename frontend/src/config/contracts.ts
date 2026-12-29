@@ -552,7 +552,7 @@ export const VERIFIED_V2_SETTLED_PRICES: Readonly<Record<string, number>> = {
 export const CONTRACT_DIRECTORY = [
   {
     key: 'orders',
-    label: 'ShieldedTriggerOrders v3',
+    label: 'ShieldedTriggerOrders',
     role: 'Confidential Stop-Loss, Take-Profit, and Stop-Limit engine with 60s cooldown & vault settlement',
     address: CONTRACTS.orders,
     standard: 'FHEVM + ERC-7984',

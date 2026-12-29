@@ -377,8 +377,8 @@ export function OrdersTab({
                 </p>
                 {!isV3Contract && (
                   <p className="mt-1 rounded-lg border border-[var(--accent-soft-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] text-[var(--warn-ink)]">
-                    Active deployment is v2 (read-only compatible). Deploy v3 with{' '}
-                    <code>npm run deploy:v3:bscTestnet</code> to submit Stop-Limit orders on-chain.
+                    Stop-Limit submission is unavailable on this contract deployment. Connect a
+                    deployment with Stop-Limit support via <code>VITE_ORDERS_ADDRESS</code>.
                   </p>
                 )}
               </div>
@@ -619,7 +619,7 @@ export function OrdersTab({
                           </div>
                         ) : (
                           <div className="hp-mono mt-0.5 text-xs text-[var(--text-muted)]">
-                            v2 (market)
+                            Market (no limit)
                           </div>
                         )}
                       </div>

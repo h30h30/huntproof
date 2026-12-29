@@ -2,7 +2,7 @@
 
 **Your stop-loss, invisible to hunters.**
 
-Huntproof v3 is a confidential **Stop-Loss**, **Take-Profit**, and **Stop-Limit** protocol ("Shielded Trigger Orders") built with the Zama Protocol (FHEVM + ERC-7984) on BNB Smart Chain Testnet. Order size, trigger price, optional limit floor price, and direction remain encrypted on-chain so MEV bots and whales cannot inspect resting stops and push prices to hunt them.
+Huntproof is a confidential **Stop-Loss**, **Take-Profit**, and **Stop-Limit** protocol ("Shielded Trigger Orders") built with the Zama Protocol (FHEVM + ERC-7984) on BNB Smart Chain Testnet. Order size, trigger price, optional limit floor price, and direction remain encrypted on-chain so MEV bots and whales cannot inspect resting stops and push prices to hunt them.
 
 - **Repository:** [github.com/h30h30/huntproof](https://github.com/h30h30/huntproof)
 - **Live App:** [huntproof.vercel.app](https://huntproof.vercel.app/)
@@ -15,7 +15,7 @@ Huntproof v3 is a confidential **Stop-Loss**, **Take-Profit**, and **Stop-Limit*
 
 On transparent blockchains, conditional exit orders sit in plaintext. Any market participant can inspect stop levels, estimate liquidation clusters, sweep resting orders with targeted wicks, and profit from forced exits.
 
-Huntproof v3 keeps trigger orders inside FHEVM ciphertexts end-to-end:
+Huntproof keeps trigger orders inside FHEVM ciphertexts end-to-end:
 - Traders lock confidential `cBNB` (ERC-7984) and encrypt four fields in the browser: `amount` (`euint64`), `triggerPrice` (`euint64`), optional `limitPrice` floor (`euint64`, `0` = market fill), and `isStopLoss` (`ebool`).
 - Order direction (Stop-Loss `price <= trigger` vs Take-Profit `price >= trigger`), size, trigger, and limit floor stay encrypted on-chain even after settlement.
 - Keepers call `checkOrder(orderId)`. The contract reads `oracle.getPrice()` (Chainlink AggregatorV3 adapter with staleness and round-completeness checks), evaluates trigger and limit conditions homomorphically, and exposes only a single 1-bit boolean (`triggered: true/false`) via Zama KMS `publicDecrypt`.
@@ -27,7 +27,7 @@ Huntproof v3 keeps trigger orders inside FHEVM ciphertexts end-to-end:
 
 | Settlement Model | Post-Fill Order Size | Trigger Privacy | Execution Latency | Primary Trade-Off |
 | :--- | :--- | :--- | :--- | :--- |
-| **Confidential Vault Settlement (Huntproof v3)** | **Encrypted** (never revealed in swap logs) | Encrypted (`euint64` + `ebool`) | Single-order pull (~10s KMS proof) | Requires funded ERC-7984 liquidity vault & LP risk management |
+| **Confidential Vault Settlement (Huntproof)** | **Encrypted** (never revealed in swap logs) | Encrypted (`euint64` + `ebool`) | Single-order pull (~10s KMS proof) | Requires funded ERC-7984 liquidity vault & LP risk management |
 | **Public DEX Swap** | **Revealed** on-chain via swap amounts | Encrypted until fill | Single tx | Public AMM trade size exposes exact order size & slippage |
 | **k-Threshold Batching** | Batch total revealed | Delayed across batch | High (waits for `k` orders / epoch) | Slow stop-loss protection during sharp sell-offs; leaks aggregate flow |
 
@@ -39,13 +39,13 @@ Huntproof deliberately chooses **confidential vault settlement** over public DEX
 
 Privacy against low-cost binary-search probing depends on **oracle integrity**:
 - If an attacker can freely overwrite the on-chain oracle price (as with an unlocked mock oracle), they can binary-search `triggerPrice` in `O(log N)` probes.
-- In Huntproof v3, **`MockPriceOracle.sol` is owner-locked (`NotOwner`) and reserved strictly for local unit tests**.
+- In Huntproof, **`MockPriceOracle.sol` is owner-locked (`NotOwner`) and reserved strictly for local unit tests**.
 - Live deployments wrap **Chainlink `AggregatorV3Interface`** via `ChainlinkPriceOracle.sol`, verifying `answer > 0`, `updatedAt > 0`, `updatedAt <= block.timestamp`, `block.timestamp - updatedAt <= maxStaleAge`, and `answeredInRound >= roundId`, normalizing decimals dynamically to 6-decimal `uint64`.
 - **`CHECK_COOLDOWN = 60s`** further rate-limits non-trader probing after every finalized `false` check or expired check.
 
 ---
 
-## v3 Architecture & Execution Flow
+## Architecture & Execution Flow
 
 1. **Client-Side Encryption (`createOrder`):** Encrypts `(amount, triggerPrice, limitPrice, isStopLoss)` inside a Web Worker via `@zama-fhe/sdk` with a single ZK input proof. The contract pulls `cBNB` via `confidentialTransferFrom` and stores the returned `receivedAmount` ciphertext.
 2. **Permissionless Homomorphic Check (`checkOrder`):** Enforces `CHECK_TTL` and `CHECK_COOLDOWN`, reads `oracle.getPrice()`, and computes:
@@ -71,7 +71,7 @@ ebool triggered = FHE.and(hitTrigger, withinLimit);
 
 ---
 
-## v3 Security Properties
+## Security Properties
 
 - **Confidential Stop-Limit (Scam-Wick Protection):** Optional encrypted `limitPrice` (`0` = market fill) prevents filling during flash crashes below a trader's floor, both at `checkOrder` time and branchlessly during `_settleOrder` if price crashes inside the 90-second decryption window. Full `cBNB` is refunded and the order closes as `SETTLED` without leaking `limitPrice`.
 - **Cancel-Griefing Protection (`CHECK_COOLDOWN = 60s`):** After any finalized `false` check or expired unfinalized check, non-traders revert with `CheckCooldownActive()` for 60 seconds. Traders are guaranteed an unobstructed window to call `cancelOrder` and may bypass cooldown for their own checks.
@@ -107,13 +107,13 @@ Huntproof does **not** claim zero leakage:
 
 ---
 
-## Live v3 Deployment on BNB Smart Chain Testnet (Chain ID `97`)
+## Live Deployment on BNB Smart Chain Testnet (Chain ID `97`)
 
-Huntproof v3 is deployed live on BSC Testnet (recorded in `deployments/bscTestnet.json`). The vault in `ShieldedTriggerOrders v3` is seeded with **50,000 official `cUSDCMock`** ([vault wrap tx](https://testnet.bscscan.com/tx/0x4d223f6e37f22e4f31d21550f7031d2be1956f2e9929afae352611e655e3eaa3)).
+Huntproof is deployed live on BSC Testnet (recorded in `deployments/bscTestnet.json`). The vault in `ShieldedTriggerOrders` is seeded with **50,000 official `cUSDCMock`** ([vault wrap tx](https://testnet.bscscan.com/tx/0x4d223f6e37f22e4f31d21550f7031d2be1956f2e9929afae352611e655e3eaa3)).
 
 | Contract | Role | Address (BscScan Testnet) |
 | :--- | :--- | :--- |
-| `ShieldedTriggerOrders` (v3) | FHEVM Stop-Loss, Take-Profit & Stop-Limit engine with `CHECK_COOLDOWN = 60s` & vault settlement | [`0xe226731d232cb6b801b6d683e481750af7aec440`](https://testnet.bscscan.com/address/0xe226731d232cb6b801b6d683e481750af7aec440) |
+| `ShieldedTriggerOrders` | FHEVM Stop-Loss, Take-Profit & Stop-Limit engine with `CHECK_COOLDOWN = 60s` & vault settlement | [`0xe226731d232cb6b801b6d683e481750af7aec440`](https://testnet.bscscan.com/address/0xe226731d232cb6b801b6d683e481750af7aec440) |
 | `ChainlinkPriceOracle` | Read-only Chainlink adapter (6-decimal `uint64`, `maxStaleAge = 7200s`) | [`0xb09c4fa601c39c4882a199c4307473df9fb8223f`](https://testnet.bscscan.com/address/0xb09c4fa601c39c4882a199c4307473df9fb8223f) |
 | Chainlink BNB/USD Feed (`AggregatorV3`) | Decentralized BNB/USD feed (`8` decimals, verified live snapshot `$458.75`) | [`0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526`](https://testnet.bscscan.com/address/0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526) |
 | `TestConfidentialToken` (`cBNB`) | ERC-7984 base collateral (6 decimals) | [`0x5611b1621e76af2deffac8c6187d141e7ab029e9`](https://testnet.bscscan.com/address/0x5611b1621e76af2deffac8c6187d141e7ab029e9) |
@@ -124,7 +124,7 @@ Huntproof v3 is deployed live on BSC Testnet (recorded in `deployments/bscTestne
 
 ## Automated Keeper CLI (`keeper/run-keeper.ts`)
 
-Huntproof v3 includes a strictly typed keeper script that monitors `ChainlinkPriceOracle`, scans `OPEN` orders, respects `pending.active`, `expiresAt`, and `cooldownUntil`, executes `checkOrder`, fetches Zama KMS `publicDecrypt` proofs, and submits `finalizeCheck`.
+Huntproof includes a strictly typed keeper script that monitors `ChainlinkPriceOracle`, scans `OPEN` orders, respects `pending.active`, `expiresAt`, and `cooldownUntil`, executes `checkOrder`, fetches Zama KMS `publicDecrypt` proofs, and submits `finalizeCheck`.
 
 ```bash
 # Safe read-only single pass (no private key required)
@@ -153,7 +153,7 @@ npx hardhat test
 - **`test/Oracles.ts` (11 tests):** `MockPriceOracle` owner lock & zero-price guard; `ChainlinkPriceOracle` 4/6/8/18-decimal normalization, metadata readout, `answer <= 0`, stale/zero/future `updatedAt`, incomplete rounds, constructor validation, and `uint64` overflow.
 - **`test/ShieldedTriggerOrders.ts` (20 tests):** Market stop-loss & take-profit fills, exact boundary checks, Stop-Limit scam-wick skipping & recovery fill, flash-crash during 90s decrypt window (branchless `cBNB` refund), `min(snapshotPrice, currentPrice)` free-option protection (stop-loss & take-profit), active-check cancel lock, 60s `CHECK_COOLDOWN` after false & expired checks, trader cancel guarantee & cooldown bypass, `CheckExpired` recovery, vault liquidity shortfall silent-zero refund, and access-control checks.
 
-### 2. Deploy v3 to BSC Testnet (when ready)
+### 2. Deploy to BSC Testnet
 ```bash
 npx hardhat keystore set BSC_TESTNET_RPC_URL
 npx hardhat keystore set BSC_TESTNET_PRIVATE_KEY
@@ -168,7 +168,7 @@ npm install
 npm run dev
 ```
 
-Even before connecting a wallet, the frontend loads live **Chainlink BNB/USD** price & last-updated metadata, **All Orders** (showing encrypted handles for `amount`, `triggerPrice`, `limitPrice`, and `isStopLoss` even on `SETTLED` orders), **On-Chain Probe History**, and the **Visibility Map**. Set `VITE_ORDERS_ADDRESS` and `VITE_ORACLE_ADDRESS` after deploying v3 to point the UI at the new contracts.
+Even before connecting a wallet, the frontend loads live **Chainlink BNB/USD** price & last-updated metadata, **All Orders** (showing encrypted handles for `amount`, `triggerPrice`, `limitPrice`, and `isStopLoss` even on `SETTLED` orders), **On-Chain Probe History**, and the **Visibility Map**. Set `VITE_ORDERS_ADDRESS` and `VITE_ORACLE_ADDRESS` after deploying to point the UI at the new contracts.
 
 ---
 

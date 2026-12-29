@@ -539,7 +539,7 @@ export function OverviewTab({
                         <div className="hp-mono mt-0.5 truncate text-xs font-medium text-[var(--text-primary)]">
                           {selectedOrder.limitPriceHandle
                             ? formatShortHex(selectedOrder.limitPriceHandle, 6, 4)
-                            : 'v2 (no limit)'}
+                            : 'Market (no limit)'}
                         </div>
                       </div>
                       <div className="hp-inset rounded-xl p-2.5">

@@ -1055,8 +1055,8 @@ export function useHuntproof({
       const { address: account, walletClient: wc } = requireReadyWallet();
       if (!isV3Contract) {
         const msg =
-          'Connected ShieldedTriggerOrders contract is v2 (missing limitPrice). Deploy v3 via npm run deploy:v3:bscTestnet and set VITE_ORDERS_ADDRESS.';
-        pushToast({ tone: 'warning', title: 'v3 contract required', detail: msg });
+          'Connected ShieldedTriggerOrders contract does not support Stop-Limit orders (missing limitPrice). Update VITE_ORDERS_ADDRESS to a compatible deployment.';
+        pushToast({ tone: 'warning', title: 'Stop-Limit contract required', detail: msg });
         throw new Error(msg);
       }
       const startedAt = Date.now();
