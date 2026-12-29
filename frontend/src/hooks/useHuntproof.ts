@@ -16,6 +16,8 @@ import {
   CHECK_TTL_SECONDS,
   CONFIDENTIAL_TOKEN_ABI,
   CONTRACTS,
+  getVerifiedTestnetProbes,
+  getVerifiedTestnetSettledPrices,
   SCALE,
   SHIELDED_ORDERS_ABI,
   SHIELDED_ORDERS_V2_READ_ABI,
@@ -24,6 +26,8 @@ import {
 import { publicClient } from '../lib/clients';
 import { friendlyErrorMessage, scaledToNumber } from '../lib/format';
 import {
+  computeDefaultPublicStopUsd,
+  hasStoredPublicDemo,
   loadStoredPriceHistory,
   loadStoredProbes,
   loadStoredPublicDemo,
@@ -107,6 +111,60 @@ function simulateHunterProbeCost(snapshotPriceUsd: number, referencePriceUsd: nu
   return Number((priceImpact + executionFees).toFixed(2));
 }
 
+function probeSourceRank(source: ProbeLogEntry['source']): number {
+  if (source === 'session') return 3;
+  if (source === 'onchain') return 2;
+  return 1;
+}
+
+function mergeProbeRecords(existing: ProbeLogEntry, incoming: ProbeLogEntry): ProbeLogEntry {
+  // Prefer higher-rank sources (session > onchain > archive); on ties (e.g. live RPC over
+  // localStorage-cached onchain), prefer the incoming live record while keeping non-null fields.
+  const keepExistingCore = probeSourceRank(existing.source) > probeSourceRank(incoming.source);
+  const preferred = keepExistingCore ? existing : incoming;
+  const fallback = keepExistingCore ? incoming : existing;
+  return {
+    ...fallback,
+    ...preferred,
+    checkTxHash: preferred.checkTxHash ?? fallback.checkTxHash,
+    finalizeTxHash: preferred.finalizeTxHash ?? fallback.finalizeTxHash,
+    decryptLatencyMs: preferred.decryptLatencyMs ?? fallback.decryptLatencyMs,
+    triggeredHandle: preferred.triggeredHandle ?? fallback.triggeredHandle,
+    blockNumber: preferred.blockNumber ?? fallback.blockNumber,
+    timestamp: preferred.timestamp || fallback.timestamp,
+    simulatedHunterCostUsd:
+      preferred.outcome === 'true'
+        ? 0
+        : preferred.simulatedHunterCostUsd > 0
+          ? preferred.simulatedHunterCostUsd
+          : fallback.simulatedHunterCostUsd,
+  };
+}
+
+function mergeProbeLists(
+  base: readonly ProbeLogEntry[],
+  incoming: readonly ProbeLogEntry[],
+): ProbeLogEntry[] {
+  const byKey = new Map<string, ProbeLogEntry>();
+  for (const entry of base) {
+    byKey.set(`${entry.orderId}-${entry.checkId}`, entry);
+  }
+  for (const entry of incoming) {
+    const key = `${entry.orderId}-${entry.checkId}`;
+    const existing = byKey.get(key);
+    byKey.set(key, existing ? mergeProbeRecords(existing, entry) : entry);
+  }
+  return Array.from(byKey.values())
+    .sort(
+      (a, b) =>
+        b.timestamp - a.timestamp ||
+        (b.blockNumber ?? 0) - (a.blockNumber ?? 0) ||
+        Number(b.orderId) - Number(a.orderId) ||
+        Number(b.checkId) - Number(a.checkId),
+    )
+    .slice(0, 100);
+}
+
 interface UseHuntproofParams {
   address: Address | null;
   walletClient: WalletClient | null;
@@ -144,9 +202,13 @@ export function useHuntproof({
   const [activeOperation, setActiveOperation] = useState<ActiveOperation | null>(null);
   const [decryptedOrders, setDecryptedOrders] = useState<Record<string, DecryptedOrderTerms>>({});
 
-  const [probes, setProbes] = useState<ProbeLogEntry[]>(() => loadStoredProbes());
+  const [probes, setProbes] = useState<ProbeLogEntry[]>(() =>
+    mergeProbeLists(getVerifiedTestnetProbes(CONTRACTS.orders), loadStoredProbes()),
+  );
   const [priceHistory, setPriceHistory] = useState<PricePoint[]>(() => loadStoredPriceHistory());
-  const [settledPriceMap, setSettledPriceMap] = useState<Record<string, number>>({});
+  const [settledPriceMap, setSettledPriceMap] = useState<Record<string, number>>(() =>
+    getVerifiedTestnetSettledPrices(CONTRACTS.orders),
+  );
   const [publicDemo, setPublicDemo] = useState<PublicDemoOrder>(() => loadStoredPublicDemo());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [sdkWarmed, setSdkWarmed] = useState<boolean>(false);
@@ -154,6 +216,7 @@ export function useHuntproof({
   const logsLoadedRef = useRef<boolean>(false);
   const prevAddressRef = useRef<Address | null>(null);
   const blockTimestampCacheRef = useRef<Map<string, number>>(new Map());
+  const publicDemoCustomizedRef = useRef<boolean>(hasStoredPublicDemo());
 
   const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -167,9 +230,9 @@ export function useHuntproof({
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Persist session data
+  // Persist non-archive session and live RPC probe records
   useEffect(() => {
-    saveStoredProbes(probes);
+    saveStoredProbes(probes.filter((entry) => entry.source !== 'archive'));
   }, [probes]);
 
   useEffect(() => {
@@ -177,7 +240,9 @@ export function useHuntproof({
   }, [priceHistory]);
 
   useEffect(() => {
-    saveStoredPublicDemo(publicDemo);
+    if (publicDemoCustomizedRef.current) {
+      saveStoredPublicDemo(publicDemo);
+    }
   }, [publicDemo]);
 
   // Reset private decrypted caches when account changes
@@ -201,37 +266,7 @@ export function useHuntproof({
 
   const mergeProbeEntries = useCallback((incoming: ProbeLogEntry[]) => {
     if (incoming.length === 0) return;
-    setProbes((prev) => {
-      const byKey = new Map<string, ProbeLogEntry>();
-      for (const entry of prev) {
-        byKey.set(`${entry.orderId}-${entry.checkId}`, entry);
-      }
-      for (const entry of incoming) {
-        const key = `${entry.orderId}-${entry.checkId}`;
-        const existing = byKey.get(key);
-        if (!existing) {
-          byKey.set(key, entry);
-        } else {
-          byKey.set(key, {
-            ...existing,
-            ...entry,
-            checkTxHash: entry.checkTxHash ?? existing.checkTxHash,
-            finalizeTxHash: entry.finalizeTxHash ?? existing.finalizeTxHash,
-            decryptLatencyMs: entry.decryptLatencyMs ?? existing.decryptLatencyMs,
-            triggeredHandle: entry.triggeredHandle ?? existing.triggeredHandle,
-            simulatedHunterCostUsd:
-              entry.simulatedHunterCostUsd > 0
-                ? entry.simulatedHunterCostUsd
-                : existing.simulatedHunterCostUsd,
-            timestamp: existing.source === 'session' ? existing.timestamp : entry.timestamp,
-            source: existing.source === 'session' ? 'session' : entry.source,
-          });
-        }
-      }
-      return Array.from(byKey.values())
-        .sort((a, b) => b.timestamp - a.timestamp)
-        .slice(0, 100);
-    });
+    setProbes((prev) => mergeProbeLists(prev, incoming));
   }, []);
 
   const loadRecentLogs = useCallback(async () => {
@@ -369,6 +404,7 @@ export function useHuntproof({
         const snap = scaledToNumber(log.args.snapshotPrice ?? 0n);
         const key = `${orderId}-${checkId}`;
         const realTs = resolveBlockTimeMs(log.blockNumber);
+        const blockNum = log.blockNumber !== null && log.blockNumber !== undefined ? Number(log.blockNumber) : undefined;
         combined.set(key, {
           id: key,
           orderId,
@@ -376,6 +412,7 @@ export function useHuntproof({
           snapshotPriceUsd: snap,
           outcome: 'pending',
           timestamp: realTs ?? Date.now(),
+          blockNumber: blockNum,
           checkTxHash: log.transactionHash ?? undefined,
           triggeredHandle: log.args.triggeredHandle,
           simulatedHunterCostUsd: 0,
@@ -391,6 +428,7 @@ export function useHuntproof({
         const key = `${orderId}-${checkId}`;
         const prev = combined.get(key);
         const evalTs = resolveBlockTimeMs(log.blockNumber);
+        const blockNum = log.blockNumber !== null && log.blockNumber !== undefined ? Number(log.blockNumber) : prev?.blockNumber;
         combined.set(key, {
           id: key,
           orderId,
@@ -398,6 +436,7 @@ export function useHuntproof({
           snapshotPriceUsd: snap,
           outcome: triggered ? 'true' : 'false',
           timestamp: evalTs ?? prev?.timestamp ?? Date.now(),
+          blockNumber: blockNum,
           checkTxHash: prev?.checkTxHash,
           finalizeTxHash: log.transactionHash ?? undefined,
           triggeredHandle: prev?.triggeredHandle,
@@ -414,6 +453,7 @@ export function useHuntproof({
         const key = `${orderId}-${checkId}`;
         const prev = combined.get(key);
         const settleTs = resolveBlockTimeMs(log.blockNumber);
+        const blockNum = log.blockNumber !== null && log.blockNumber !== undefined ? Number(log.blockNumber) : prev?.blockNumber;
         combined.set(key, {
           id: key,
           orderId,
@@ -421,6 +461,7 @@ export function useHuntproof({
           snapshotPriceUsd: prev?.snapshotPriceUsd ?? execPrice,
           outcome: 'true',
           timestamp: settleTs ?? prev?.timestamp ?? Date.now(),
+          blockNumber: blockNum,
           checkTxHash: prev?.checkTxHash,
           finalizeTxHash: log.transactionHash ?? prev?.finalizeTxHash,
           triggeredHandle: prev?.triggeredHandle,
@@ -557,6 +598,28 @@ export function useHuntproof({
         }
 
         const priceUsd = scaledToNumber(priceVal);
+        setPublicDemo((prev) => {
+          if (!prev.isStopLoss) return prev;
+          const dynamicDefault = computeDefaultPublicStopUsd(priceUsd);
+          // Fresh browsers track ~10% below live Chainlink price; returning browsers with stale
+          // Stop-Loss values >= live spot (e.g. legacy $550) are automatically sanitized.
+          if (
+            (!publicDemoCustomizedRef.current &&
+              Math.abs(prev.triggerPriceUsd - dynamicDefault) > 0.001) ||
+            prev.triggerPriceUsd >= priceUsd
+          ) {
+            return {
+              ...prev,
+              triggerPriceUsd: dynamicDefault,
+              hunted: false,
+              huntedAtPriceUsd: undefined,
+              hunterSpentUsd: undefined,
+              hunterSlippageUsd: undefined,
+              huntedAt: undefined,
+            };
+          }
+          return prev;
+        });
         setPriceHistory((prev) => {
           const last = prev[prev.length - 1];
           if (!last || Math.abs(last.priceUsd - priceUsd) > 0.0001) {
@@ -1151,6 +1214,7 @@ export function useHuntproof({
         const orderIdStr = createdOrderId?.toString();
 
         if (params.mirrorInPublicSim) {
+          publicDemoCustomizedRef.current = true;
           setPublicDemo({
             amountCbnb: scaledToNumber(params.amountScaled),
             triggerPriceUsd: scaledToNumber(params.triggerPriceScaled),
@@ -1565,6 +1629,7 @@ export function useHuntproof({
 
   // Simulated public stop-hunt controls
   const triggerPublicHunt = useCallback(() => {
+    publicDemoCustomizedRef.current = true;
     setPublicDemo((prev) => {
       const attackOffset = prev.isStopLoss ? -0.15 : 0.15;
       const huntedPrice = Number((prev.triggerPriceUsd + attackOffset).toFixed(2));
@@ -1582,6 +1647,7 @@ export function useHuntproof({
   }, []);
 
   const resetPublicDemo = useCallback(() => {
+    publicDemoCustomizedRef.current = true;
     setPublicDemo((prev) => ({
       ...prev,
       hunted: false,
@@ -1594,6 +1660,7 @@ export function useHuntproof({
 
   const updatePublicDemoParams = useCallback(
     (patch: Partial<Pick<PublicDemoOrder, 'amountCbnb' | 'triggerPriceUsd' | 'isStopLoss'>>) => {
+      publicDemoCustomizedRef.current = true;
       setPublicDemo((prev) => ({
         ...prev,
         ...patch,

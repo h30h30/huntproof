@@ -92,12 +92,34 @@ export function saveStoredPriceHistory(points: PricePoint[]): void {
   }
 }
 
+export const FALLBACK_PUBLIC_STOP_USD = 415;
+
+export function computeDefaultPublicStopUsd(liveOraclePriceUsd?: number | null): number {
+  if (
+    liveOraclePriceUsd === null ||
+    liveOraclePriceUsd === undefined ||
+    !Number.isFinite(liveOraclePriceUsd) ||
+    liveOraclePriceUsd <= 0
+  ) {
+    return FALLBACK_PUBLIC_STOP_USD;
+  }
+  return Math.max(5, Math.round((liveOraclePriceUsd * 0.9) / 5) * 5);
+}
+
 const DEFAULT_PUBLIC_DEMO: PublicDemoOrder = {
   amountCbnb: 2,
-  triggerPriceUsd: 550,
+  triggerPriceUsd: FALLBACK_PUBLIC_STOP_USD,
   isStopLoss: true,
   hunted: false,
 };
+
+export function hasStoredPublicDemo(): boolean {
+  try {
+    return localStorage.getItem(KEYS.publicDemo) !== null;
+  } catch {
+    return false;
+  }
+}
 
 export function loadStoredPublicDemo(): PublicDemoOrder {
   try {

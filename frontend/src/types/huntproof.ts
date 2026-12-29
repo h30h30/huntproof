@@ -60,12 +60,13 @@ export interface ProbeLogEntry {
   snapshotPriceUsd: number;
   outcome: ProbeOutcome;
   timestamp: number;
+  blockNumber?: number;
   checkTxHash?: Hex;
   finalizeTxHash?: Hex;
   decryptLatencyMs?: number;
   triggeredHandle?: Hex;
   simulatedHunterCostUsd: number;
-  source: 'onchain' | 'session';
+  source: 'onchain' | 'session' | 'archive';
 }
 
 export interface PricePoint {

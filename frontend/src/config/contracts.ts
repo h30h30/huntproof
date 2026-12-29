@@ -549,6 +549,87 @@ export const VERIFIED_V2_SETTLED_PRICES: Readonly<Record<string, number>> = {
   '1': 430,
 };
 
+const VERIFIED_TESTNET_CONTRACT = '0xe226731d232cb6b801b6d683e481750af7aec440';
+
+/**
+ * Static archive fallback for public BSC Testnet RPC eth_getLogs block-window pruning.
+ * Every record below corresponds to real, verifiable transactions on ShieldedTriggerOrders
+ * (0xe226731d232cb6b801b6d683e481750af7aec440, BSC Testnet Chain ID 97). Live RPC results
+ * and localStorage-cached session probes always take precedence on deduplication.
+ */
+export const VERIFIED_TESTNET_PROBES: readonly ProbeLogEntry[] = [
+  {
+    id: '1-3',
+    orderId: '1',
+    checkId: '3',
+    snapshotPriceUsd: 459.387,
+    outcome: 'false',
+    timestamp: 1798541381000, // Block 151288519 (2026-12-29T10:49:41.000Z)
+    blockNumber: 151288519,
+    checkTxHash: '0xdbca6984353c8956eda05633779716015c1dd056a21d7074e86c43fb68b85808' as Hex,
+    finalizeTxHash: '0x6b01af08b57e61a3000eae503b84fa17b435976dd4a937a3c23ad6377b55248f' as Hex,
+    triggeredHandle: '0x75f1baaa070ece39c4ec4f32ae5ba250a6747497d8ff00000000000000610000' as Hex,
+    simulatedHunterCostUsd: 242.39,
+    source: 'archive',
+  },
+  {
+    id: '2-1',
+    orderId: '2',
+    checkId: '1',
+    snapshotPriceUsd: 459.387,
+    outcome: 'true',
+    timestamp: 1798541214000, // Block 151288149 (2026-12-29T10:46:54.000Z)
+    blockNumber: 151288149,
+    checkTxHash: '0x30b048a21ecd09f38dd09fe02bbb1e834bd578609c0eeade4b431abdbe43a229' as Hex,
+    finalizeTxHash: '0x271419b18a99affb915a473e5ae1eea4f4e640b77f371c2b355d63d2deb3aabb' as Hex,
+    triggeredHandle: '0xbe0a7c2e57eb886ecd04ef4fbde13d10f026df61d2ff00000000000000610000' as Hex,
+    simulatedHunterCostUsd: 0,
+    source: 'archive',
+  },
+  {
+    id: '1-2',
+    orderId: '1',
+    checkId: '2',
+    snapshotPriceUsd: 462.108809,
+    outcome: 'false',
+    timestamp: 1798537081000, // Block 151279012 (2026-12-29T09:38:01.000Z)
+    blockNumber: 151279012,
+    checkTxHash: '0xdcce1f51bbd1ae2f9f2692403068bef9acb7ef5f6b28bb40f3b91901bbfb4a92' as Hex,
+    finalizeTxHash: '0xdd86400f3fafcb9fccafcef0b301de9aefaf178e4af8a31b5e7eb542efbe55b0' as Hex,
+    triggeredHandle: '0x0c3a3b0486ab2adbfd7c50f31dcd5d9be82ef9bfbbff00000000000000610000' as Hex,
+    simulatedHunterCostUsd: 238.44,
+    source: 'archive',
+  },
+  {
+    id: '1-1',
+    orderId: '1',
+    checkId: '1',
+    snapshotPriceUsd: 462.108809,
+    outcome: 'false',
+    timestamp: 1798536829000, // Block 151278454 (2026-12-29T09:33:49.000Z)
+    blockNumber: 151278454,
+    checkTxHash: '0xf68a604cd42146a99e57050b17ccb7c9b559da1168b70298bcf27b6719058951' as Hex,
+    finalizeTxHash: '0x7b18c25bd5f5ba820a67c6e59effd132487b119cf046b774938357f8e7c16c03' as Hex,
+    triggeredHandle: '0xdafb7a2e2b22565bcc0d4fc8a38ae3c419423280faff00000000000000610000' as Hex,
+    simulatedHunterCostUsd: 238.44,
+    source: 'archive',
+  },
+];
+
+export const VERIFIED_TESTNET_SETTLED_PRICES: Readonly<Record<string, number>> = {
+  '2': 459.387,
+};
+
+export function getVerifiedTestnetProbes(ordersAddress: Address): ProbeLogEntry[] {
+  if (ordersAddress.toLowerCase() !== VERIFIED_TESTNET_CONTRACT) return [];
+  return VERIFIED_TESTNET_PROBES.map((entry) => ({ ...entry }));
+}
+
+export function getVerifiedTestnetSettledPrices(ordersAddress: Address): Record<string, number> {
+  if (ordersAddress.toLowerCase() !== VERIFIED_TESTNET_CONTRACT) return {};
+  return { ...VERIFIED_TESTNET_SETTLED_PRICES };
+}
+
 export const CONTRACT_DIRECTORY = [
   {
     key: 'orders',

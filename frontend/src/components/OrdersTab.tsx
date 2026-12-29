@@ -20,6 +20,7 @@ import {
   parseUserInputScaled,
   scaledToNumber,
 } from '../lib/format';
+import { computeDefaultPublicStopUsd } from '../lib/storage';
 import type {
   ActiveOperation,
   DecryptedOrderTerms,
@@ -246,7 +247,10 @@ export function OrdersTab({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setIsStopLoss(true)}
+                    onClick={() => {
+                      if (!isStopLoss) setMirrorInPublicSim(true);
+                      setIsStopLoss(true);
+                    }}
                     className={`rounded-xl border px-3 py-2.5 text-left transition ${
                       isStopLoss
                         ? 'border-[#0A0A0A] bg-[#FFD208] text-[#0A0A0A]'
@@ -260,7 +264,10 @@ export function OrdersTab({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsStopLoss(false)}
+                    onClick={() => {
+                      setIsStopLoss(false);
+                      setMirrorInPublicSim(false);
+                    }}
                     className={`rounded-xl border px-3 py-2.5 text-left transition ${
                       !isStopLoss
                         ? 'border-[#0A0A0A] bg-[#FFD208] text-[#0A0A0A]'
@@ -328,7 +335,7 @@ export function OrdersTab({
                   inputMode="decimal"
                   value={triggerInput}
                   onChange={(e) => setTriggerInput(e.target.value)}
-                  placeholder="550"
+                  placeholder={String(computeDefaultPublicStopUsd(oraclePriceUsd))}
                   className="hp-input hp-mono w-full rounded-xl px-3.5 py-2.5 text-sm font-medium"
                 />
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
